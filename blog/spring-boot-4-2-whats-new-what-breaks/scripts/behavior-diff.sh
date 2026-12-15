@@ -3,6 +3,7 @@
 # requests to each, showing the behavior changes covered in the post:
 #   - stricter MIME parsing (malformed Accept -> 406 on 4.2)
 #   - relative redirects by default (Location header)
+#   - X-Forwarded-Prefix ignored by default (framework strategy, Location header)
 #
 # Usage (from the project root): ./scripts/behavior-diff.sh
 set -euo pipefail
@@ -31,4 +32,36 @@ for v in boot-4.1 boot-4.2; do
 
   kill "$pid"
   wait "$pid" 2>/dev/null || true
+
+  # Same redirect behind a "proxy". server.forward-headers-strategy is deprecated in 4.2
+  # (use server.request.header.forwarded.strategy) but still works, so one flag covers both.
+  java -jar "startup-baseline/$v/target/boot42-0.0.1-SNAPSHOT.jar" --server.port=$PORT \
+    --server.forward-headers-strategy=framework >"$LOG" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 40); do
+    curl -s "localhost:$PORT/hello" >/dev/null && break
+    sleep 0.5
+  done
+  echo -n "redirect via proxy:      "
+  curl -s -i -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: example.com' \
+    -H 'X-Forwarded-Prefix: /api' "localhost:$PORT/old" | grep -i "^location"
+
+  kill "$pid"
+  wait "$pid" 2>/dev/null || true
 done
+
+# 4.2 only: X-Forwarded-Prefix is back with use-prefix=true
+java -jar "startup-baseline/boot-4.2/target/boot42-0.0.1-SNAPSHOT.jar" --server.port=$PORT \
+  --server.request.header.forwarded.strategy=framework \
+  --server.request.header.forwarded.use-prefix=true >"$LOG" 2>&1 &
+pid=$!
+for _ in $(seq 1 40); do
+  curl -s "localhost:$PORT/hello" >/dev/null && break
+  sleep 0.5
+done
+echo "===== boot-4.2 with server.request.header.forwarded.use-prefix=true"
+echo -n "redirect via proxy:      "
+curl -s -i -H 'X-Forwarded-Proto: https' -H 'X-Forwarded-Host: example.com' \
+  -H 'X-Forwarded-Prefix: /api' "localhost:$PORT/old" | grep -i "^location"
+kill "$pid"
+wait "$pid" 2>/dev/null || true
