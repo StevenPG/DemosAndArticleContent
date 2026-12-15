@@ -17,7 +17,8 @@ Testcontainers, compiled and run on JDK 28 early-access with `--enable-preview`.
 ## Running
 
 You need Docker and a JDK 28 EA build from <https://jdk.java.net/28/>
-(this was run on `28-ea+23`). Gradle itself can run on any JDK 17+. JDK 28
+(first run on `28-ea+23`, re-checked on `28-ea+28`, the first build after JDK 28's
+Rampdown Phase One). Gradle itself can run on any JDK 17+. JDK 28
 is only the toolchain:
 
 ```bash
@@ -42,7 +43,10 @@ $JDK28/bin/java --enable-preview -XX:+UnlockDiagnosticVMOptions -XX:+PrintFieldL
 ## Results
 
 The raw output from the runs used in the article is in
-[`results/2026-11-08-m3-pro.txt`](results/2026-11-08-m3-pro.txt). Short version:
+[`results/2026-11-08-m3-pro.txt`](results/2026-11-08-m3-pro.txt). A re-run on JDK `28-ea+28`
+(December 2026, Linux x64) is in
+[`results/2026-12-15-linux-x64-ea28.txt`](results/2026-12-15-linux-x64-ea28.txt): every mapping
+outcome, the field layouts, and the allocation numbers came out the same. Short version:
 
 - Load time: no measurable difference.
 - Allocation: value records allocate **16 B/row more** when field flattening is on,
