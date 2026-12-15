@@ -1,0 +1,29 @@
+# 4-core Linux x64 cloud VM, Docker (postgres:18 via Testcontainers)
+# JDK 28-ea+28-2339, Hibernate 7.4.13.Final, Spring Boot 4.1.2, -Xmx2g, run 2026-12-15
+# Re-run of the November results on a newer EA build. Load times are not comparable
+# with the M3 Pro numbers (slower machine); compare value vs identity within a run.
+
+## ./gradlew test
+com.example.broken.RiskyMappingsTest: 4 tests, 0 failures, 0 errors
+  === SCENARIO: value class as @Entity ===
+  FAILS  org.hibernate.PropertyAccessException: Could not set value of type [java.lang.Long]: 'com.example.broken.ValuePointEntity.id' (setter)
+  root cause: java.lang.IllegalAccessException: Can not set final java.lang.Long field com.example.broken.ValuePointEntity.id to java.lang.Long
+  === SCENARIO: value record as @IdClass ===
+  WORKS
+  === SCENARIO: non-record value class @Embeddable (no-arg ctor) ===
+  FAILS  org.hibernate.InstantiationException: Could not instantiate entity 'com.example.broken.Dimensions' due to: Could not set value of type [java.lang.Integer]: 'com.example.broken.Dimensions.heightMm' (setter)
+  root cause: java.lang.IllegalAccessException: Can not set final int field com.example.broken.Dimensions.heightMm to java.lang.Integer
+  === SCENARIO: non-record value class @Embeddable (@Instantiator) ===
+  WORKS
+com.example.valhallajpa.ValueClassMappingTest: 6 tests, 0 failures, 0 errors
+  Runtime: 28-ea+28-2339, Hibernate 7.4.13.Final
+  lazy association class: com.example.valhallajpa.Customer$HibernateProxy
+
+## ./gradlew benchmark (default flags)
+=== HYDRATION: 200,000 rows, 10 warmup + 20 measured rounds ===
+Runtime: 28-ea+28-2339, Hibernate 7.4.13.Final, heap max 2048 MB, JVM flags [--enable-preview]
+value records     median   388.29 ms  min   317.69 ms  |  allocated median   115.6 MB  (  606 B/row)
+identity records  median   395.07 ms  min   319.50 ms  |  allocated median   112.6 MB  (  590 B/row)
+=== IN-MEMORY: 200 passes over 200,000 loaded entities (checksum 204741216000000) ===
+value records    median  1249.44 ms  min   545.73 ms  |  allocated median      0.0 MB
+identity records median   494.44 ms  min   430.46 ms  |  allocated median      0.0 MB
