@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: orders
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/orders}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+  sql:
+    init:
+      mode: always # creates the two business tables
+  batch:
+    jdbc:
+      initialize-schema: never # the metadata schema is ours to manage
+    job:
+      name: orderImportJob
+
+# Set to an order id to make the import fail there.
+demo:
+  fail-at-order: -1
