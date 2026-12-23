@@ -10,6 +10,7 @@ import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.web.PathPatternRequestMatcherBuilderFactoryBean;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.MvcRequestMatcher;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
@@ -57,6 +58,14 @@ class ServletPathTests {
     void preparingOn65NeedsABasePath() throws Exception {
         try (ServerProbe server = new ServerProbe(PlainStringWithBuilder.class, SERVLET_PATH)) {
             assertThat(server.get("/mvc/orders/1")).isEqualTo("403");
+        }
+    }
+
+    /** SECURITY RISK: the factory bean knows nothing about the servlet path. */
+    @Test
+    void factoryBeanDropsTheServletPath() throws Exception {
+        try (ServerProbe server = new ServerProbe(PlainStringWithFactoryBean.class, SERVLET_PATH)) {
+            assertThat(server.get("/mvc/orders/1")).isEqualTo("200");
         }
     }
 
@@ -119,6 +128,14 @@ class ServletPathTests {
         SecurityFilterChain chain(HttpSecurity http) throws Exception {
             http.authorizeHttpRequests((a) -> a.requestMatchers("/metrics/**").denyAll().anyRequest().permitAll());
             return http.build();
+        }
+    }
+
+    static class PlainStringWithFactoryBean extends PlainString {
+
+        @Bean
+        PathPatternRequestMatcherBuilderFactoryBean requestMatcherBuilder() {
+            return new PathPatternRequestMatcherBuilderFactoryBean();
         }
     }
 

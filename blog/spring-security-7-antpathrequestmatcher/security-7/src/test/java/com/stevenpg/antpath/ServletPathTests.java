@@ -10,6 +10,7 @@ import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.web.PathPatternRequestMatcherBuilderFactoryBean;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -61,6 +62,21 @@ class ServletPathTests {
     void plainStringThatAlreadyHasTheServletPathIsSilentlyOpen() throws Exception {
         try (ServerProbe server = new ServerProbe(PlainStringWithServletPath.class, SERVLET_PATH)) {
             assertThat(server.get("/mvc/orders/1")).isEqualTo("200");
+        }
+    }
+
+    /** SECURITY RISK: the factory bean knows nothing about the servlet path. */
+    @Test
+    void factoryBeanDropsTheServletPath() throws Exception {
+        try (ServerProbe server = new ServerProbe(PlainStringWithFactoryBean.class, SERVLET_PATH)) {
+            assertThat(server.get("/mvc/orders/1")).isEqualTo("200");
+        }
+    }
+
+    @Test
+    void factoryBeanWithBasePath() throws Exception {
+        try (ServerProbe server = new ServerProbe(PlainStringWithFactoryBeanAndBasePath.class, SERVLET_PATH)) {
+            assertThat(server.get("/mvc/orders/1")).isEqualTo("403");
         }
     }
 
@@ -141,6 +157,24 @@ class ServletPathTests {
         SecurityFilterChain chain(HttpSecurity http) {
             http.authorizeHttpRequests((a) -> a.requestMatchers(pathPattern("/metrics/**")).denyAll().anyRequest().permitAll());
             return http.build();
+        }
+    }
+
+    static class PlainStringWithFactoryBean extends PlainString {
+
+        @Bean
+        PathPatternRequestMatcherBuilderFactoryBean requestMatcherBuilder() {
+            return new PathPatternRequestMatcherBuilderFactoryBean();
+        }
+    }
+
+    static class PlainStringWithFactoryBeanAndBasePath extends PlainString {
+
+        @Bean
+        PathPatternRequestMatcherBuilderFactoryBean requestMatcherBuilder() {
+            PathPatternRequestMatcherBuilderFactoryBean builder = new PathPatternRequestMatcherBuilderFactoryBean();
+            builder.setBasePath("/mvc");
+            return builder;
         }
     }
 
