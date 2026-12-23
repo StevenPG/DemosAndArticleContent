@@ -5,6 +5,10 @@ Two intentionally parallel Spring Boot applications - a "before" and an
 Jackson 2 (`com.fasterxml.jackson`) and Jackson 3 (`tools.jackson`) is visible
 as a diff, not an abstract claim.
 
+Looking for one specific error message instead? See
+[jackson-3-spring-boot-4-errors](../jackson-3-spring-boot-4-errors), which
+reproduces each one on Spring Boot 4.2.
+
 | Project | Spring Boot | Jackson | Port |
 |---|---|---|---|
 | `jackson2-example` | 3.5.16 | 2.21 (`com.fasterxml.jackson`) | 8082 |

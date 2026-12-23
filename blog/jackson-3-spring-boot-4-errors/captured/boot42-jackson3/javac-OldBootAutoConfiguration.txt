@@ -1,0 +1,13 @@
+OldBootAutoConfiguration.java:2: error: package org.springframework.boot.autoconfigure.jackson does not exist
+import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+                                                     ^
+OldBootAutoConfiguration.java:3: error: cannot find symbol
+import org.springframework.boot.jackson.JsonComponent;
+                                       ^
+  symbol:   class JsonComponent
+  location: package org.springframework.boot.jackson
+OldBootAutoConfiguration.java:5: error: cannot find symbol
+@SpringBootApplication(exclude = JacksonAutoConfiguration.class)
+                                 ^
+  symbol: class JacksonAutoConfiguration
+3 errors

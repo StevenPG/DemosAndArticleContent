@@ -1,0 +1,11 @@
+HalfMigratedSerializer.java:9: error: cannot find symbol
+        gen.writeNumberField("amount", value.amount());
+           ^
+  symbol:   method writeNumberField(String,BigDecimal)
+  location: variable gen of type JsonGenerator
+HalfMigratedSerializer.java:10: error: cannot find symbol
+        gen.writeStringField("currency", value.currency());
+           ^
+  symbol:   method writeStringField(String,String)
+  location: variable gen of type JsonGenerator
+2 errors

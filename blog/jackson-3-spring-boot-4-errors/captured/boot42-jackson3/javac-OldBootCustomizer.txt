@@ -1,0 +1,9 @@
+OldBootCustomizer.java:1: error: package org.springframework.boot.autoconfigure.jackson does not exist
+import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+                                                     ^
+OldBootCustomizer.java:6: error: cannot find symbol
+    Jackson2ObjectMapperBuilderCustomizer customizer() {
+    ^
+  symbol:   class Jackson2ObjectMapperBuilderCustomizer
+  location: class OldBootCustomizer
+2 errors

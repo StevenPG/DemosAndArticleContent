@@ -1,0 +1,16 @@
+OldExceptions.java:1: error: cannot find symbol
+import tools.jackson.core.JsonProcessingException;
+                         ^
+  symbol:   class JsonProcessingException
+  location: package tools.jackson.core
+OldExceptions.java:2: error: cannot find symbol
+import tools.jackson.databind.JsonMappingException;
+                             ^
+  symbol:   class JsonMappingException
+  location: package tools.jackson.databind
+OldExceptions.java:6: error: cannot find symbol
+    String write(JsonMapper mapper, Object value) throws JsonProcessingException {
+                                                         ^
+  symbol:   class JsonProcessingException
+  location: class OldExceptions
+3 errors

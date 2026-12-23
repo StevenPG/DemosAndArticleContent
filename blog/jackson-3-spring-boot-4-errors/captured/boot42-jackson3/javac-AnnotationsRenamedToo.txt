@@ -1,0 +1,9 @@
+AnnotationsRenamedToo.java:1: error: package tools.jackson.annotation does not exist
+import tools.jackson.annotation.JsonProperty;
+                               ^
+AnnotationsRenamedToo.java:3: error: cannot find symbol
+record AnnotationsRenamedToo(@JsonProperty("first_name") String firstName) {
+                              ^
+  symbol:   class JsonProperty
+  location: class AnnotationsRenamedToo
+2 errors

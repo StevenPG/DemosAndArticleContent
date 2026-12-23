@@ -1,0 +1,42 @@
+***************************
+APPLICATION FAILED TO START
+***************************
+
+Description:
+
+Failed to bind properties under 'spring.jackson.deserialization' to java.util.Map<tools.jackson.databind.DeserializationFeature, java.lang.Boolean>:
+
+    Reason: failed to convert java.lang.String to tools.jackson.databind.DeserializationFeature (caused by java.lang.IllegalArgumentException: No enum constant tools.jackson.databind.DeserializationFeature.read-unknown-enum-values-as-null)
+
+Action:
+
+Update your application's configuration. The following values are valid:
+
+    ACCEPT_EMPTY_ARRAY_AS_NULL_OBJECT
+    ACCEPT_EMPTY_STRING_AS_NULL_OBJECT
+    ACCEPT_FLOAT_AS_INT
+    ACCEPT_SINGLE_VALUE_AS_ARRAY
+    EAGER_DESERIALIZER_FETCH
+    FAIL_ON_IGNORED_PROPERTIES
+    FAIL_ON_INVALID_SUBTYPE
+    FAIL_ON_MISSING_CREATOR_PROPERTIES
+    FAIL_ON_MISSING_EXTERNAL_TYPE_ID_PROPERTY
+    FAIL_ON_NULL_CREATOR_PROPERTIES
+    FAIL_ON_NULL_FOR_PRIMITIVES
+    FAIL_ON_READING_DUP_TREE_KEY
+    FAIL_ON_SUBTYPE_CLASS_NOT_REGISTERED
+    FAIL_ON_TRAILING_TOKENS
+    FAIL_ON_UNEXPECTED_VIEW_PROPERTIES
+    FAIL_ON_UNKNOWN_INJECT_VALUE
+    FAIL_ON_UNKNOWN_PROPERTIES
+    FAIL_ON_UNRESOLVED_OBJECT_IDS
+    IGNORE_ABSTRACT_TYPES_FOR_DEDUCTION
+    UNWRAP_ROOT_VALUE
+    UNWRAP_SINGLE_VALUE_ARRAYS
+    USE_BIG_DECIMAL_FOR_FLOATS
+    USE_BIG_INTEGER_FOR_INTS
+    USE_JAVA_ARRAY_FOR_JSON_ARRAY
+    USE_LONG_FOR_INTS
+    USE_NULL_FOR_EMPTY_UNWRAPPED
+    USE_NULL_FOR_MISSING_REFERENCE_VALUES
+    WRAP_EXCEPTIONS

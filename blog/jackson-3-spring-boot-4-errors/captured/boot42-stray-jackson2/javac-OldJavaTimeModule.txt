@@ -1,0 +1,5 @@
+OldJavaTimeModule.java:5: error: incompatible types: JavaTimeModule cannot be converted to JacksonModule
+    JsonMapper mapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+                                                       ^
+Note: Some messages have been simplified; recompile with -Xdiags:verbose to get full output
+1 error

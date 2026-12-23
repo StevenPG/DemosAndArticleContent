@@ -1,0 +1,14 @@
+HalfMigratedDeserializer.java:10: error: deserialize(JsonParser,DeserializationContext) in HalfMigratedDeserializer cannot override deserialize(JsonParser,DeserializationContext) in ValueDeserializer
+    public Money deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+                 ^
+  overridden method does not throw IOException
+  where T is a type-variable:
+    T extends Object declared in class ValueDeserializer
+HalfMigratedDeserializer.java:11: error: cannot find symbol
+        JsonNode node = parser.getCodec().readTree(parser);
+                              ^
+  symbol:   method getCodec()
+  location: variable parser of type JsonParser
+Note: HalfMigratedDeserializer.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+2 errors

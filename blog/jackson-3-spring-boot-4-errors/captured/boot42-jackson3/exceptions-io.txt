@@ -1,0 +1,3 @@
+tools.jackson.core.exc.JacksonIOException: connection reset
+ at [No location information]
+Caused by: java.io.IOException: connection reset

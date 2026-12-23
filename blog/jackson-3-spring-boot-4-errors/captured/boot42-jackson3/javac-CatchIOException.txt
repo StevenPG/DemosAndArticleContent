@@ -1,0 +1,4 @@
+CatchIOException.java:11: error: exception IOException is never thrown in body of corresponding try statement
+        catch (IOException ex) {
+        ^
+1 error

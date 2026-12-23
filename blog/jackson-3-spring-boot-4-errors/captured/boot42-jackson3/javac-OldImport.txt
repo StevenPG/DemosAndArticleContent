@@ -1,0 +1,14 @@
+OldImport.java:1: error: package com.fasterxml.jackson.databind does not exist
+import com.fasterxml.jackson.databind.ObjectMapper;
+                                     ^
+OldImport.java:4: error: cannot find symbol
+    private final ObjectMapper mapper = new ObjectMapper();
+                  ^
+  symbol:   class ObjectMapper
+  location: class OldImport
+OldImport.java:4: error: cannot find symbol
+    private final ObjectMapper mapper = new ObjectMapper();
+                                            ^
+  symbol:   class ObjectMapper
+  location: class OldImport
+3 errors
