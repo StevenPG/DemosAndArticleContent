@@ -10,6 +10,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -76,6 +77,18 @@ class Boot35BaselineTest {
             result = "fallback";
         }
         assertThat(result).isEqualTo("fallback");
+    }
+
+    @Test
+    void enumsUseTheirNames() throws Exception {
+        assertThat(new ObjectMapper().readValue("\"OPEN\"", Ticket.Status.class)).isEqualTo(Ticket.Status.OPEN);
+    }
+
+    @Test
+    void handMadeMappersWriteTimestamps() throws Exception {
+        assertThat(new ObjectMapper().writeValueAsString(Dates.sample().utilDate())).isEqualTo("1797327000000");
+        assertThat(new ObjectMapper().registerModule(new JavaTimeModule()).writeValueAsString(Dates.sample().localDate()))
+                .isEqualTo("[2026,12,15]");
     }
 
     @Test

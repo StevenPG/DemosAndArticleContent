@@ -1,0 +1,2 @@
+tools.jackson.databind.exc.InvalidFormatException: Cannot deserialize value of type `com.stevenpg.jacksonerrors.Ticket$Status` from String "OPEN": not one of the values accepted for Enum class: [Open, Closed]
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); byte offset: #UNKNOWN]

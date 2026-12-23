@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -26,6 +28,29 @@ class BootPropertiesTest {
         try (RunningApp app = RunningApp.start(null, "spring.jackson.json.read.allow-java-comments=true")) {
             assertThat(app.post("/lines", COMMENTED).statusCode()).isEqualTo(200);
         }
+    }
+
+    @Test
+    void oldGeneratorPropertyIsSilentlyIgnored() throws Exception {
+        try (RunningApp app = RunningApp.start(null, "spring.jackson.generator.write-numbers-as-strings=true")) {
+            assertThat(app.get("/ticket").body()).contains("\"assigneeId\":7");
+        }
+        try (RunningApp app = RunningApp.start(null, "spring.jackson.json.write.write-numbers-as-strings=true")) {
+            assertThat(app.get("/ticket").body()).contains("\"assigneeId\":\"7\"");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "serialization.write-dates-as-timestamps, datatype.datetime.write-dates-as-timestamps",
+            "serialization.write-durations-as-timestamps, datatype.datetime.write-durations-as-timestamps",
+            "deserialization.adjust-dates-to-context-time-zone, datatype.datetime.adjust-dates-to-context-time-zone",
+            "serialization.write-enums-using-to-string, datatype.enum.write-enums-using-to-string",
+            "deserialization.read-unknown-enum-values-as-null, datatype.enum.read-unknown-enum-values-as-null" })
+    void movedKeysFailUntilRenamed(String oldKey, String newKey, CapturedOutput output) {
+        assertThat(catchThrowable(() -> RunningApp.start(null, "spring.jackson." + oldKey + "=true").close())).isNotNull();
+        assertThat(Logs.failureReport(output)).contains("No enum constant tools.jackson.databind.");
+        RunningApp.start(null, "spring.jackson." + newKey + "=true").close();
     }
 
     @Test
