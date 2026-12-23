@@ -1,0 +1,1 @@
+WARN .w.s.m.s.DefaultHandlerExceptionResolver : Resolved [org.springframework.http.converter.HttpMessageNotReadableException: JSON parse error: Trailing token (`JsonToken.START_OBJECT`) found after value (bound as `com.stevenpg.jacksonerrors.OrderLine`): not allowed as per `DeserializationFeature.FAIL_ON_TRAILING_TOKENS`]

@@ -1,0 +1,33 @@
+OldSerializer.java:2: error: cannot find symbol
+import tools.jackson.databind.JsonSerializer;
+                             ^
+  symbol:   class JsonSerializer
+  location: package tools.jackson.databind
+OldSerializer.java:3: error: cannot find symbol
+import tools.jackson.databind.SerializerProvider;
+                             ^
+  symbol:   class SerializerProvider
+  location: package tools.jackson.databind
+OldSerializer.java:5: error: cannot find symbol
+class OldSerializer extends JsonSerializer<Money> {
+                            ^
+  symbol: class JsonSerializer
+OldSerializer.java:7: error: cannot find symbol
+    public void serialize(Money value, JsonGenerator gen, SerializerProvider provider) {
+                                                          ^
+  symbol:   class SerializerProvider
+  location: class OldSerializer
+OldSerializer.java:6: error: method does not override or implement a method from a supertype
+    @Override
+    ^
+OldSerializer.java:9: error: cannot find symbol
+        gen.writeNumberField("amount", value.amount());
+           ^
+  symbol:   method writeNumberField(String,BigDecimal)
+  location: variable gen of type JsonGenerator
+OldSerializer.java:10: error: cannot find symbol
+        gen.writeStringField("currency", value.currency());
+           ^
+  symbol:   method writeStringField(String,String)
+  location: variable gen of type JsonGenerator
+7 errors

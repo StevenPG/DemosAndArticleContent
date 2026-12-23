@@ -1,0 +1,9 @@
+OldBuilder.java:4: warning: [removal] Jackson2ObjectMapperBuilder in org.springframework.http.converter.json has been deprecated and marked for removal
+    Object mapper = Jackson2ObjectMapperBuilder.json().build();
+                    ^
+OldBuilder.java:4: error: cannot access ObjectMapper
+    Object mapper = Jackson2ObjectMapperBuilder.json().build();
+                                                      ^
+  class file for com.fasterxml.jackson.databind.ObjectMapper not found
+1 error
+1 warning

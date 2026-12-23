@@ -1,0 +1,2 @@
+tools.jackson.databind.exc.JsonNodeException: 'StringNode' method `asInt()` cannot coerce value "abc" to `int`: value not a valid String representation of `int`
+tools.jackson.databind.exc.JsonNodeException: 'IntNode' method `stringValue()` cannot convert value 5 to `java.lang.String`: value type not String

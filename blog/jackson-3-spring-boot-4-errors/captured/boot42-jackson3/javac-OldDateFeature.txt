@@ -1,0 +1,6 @@
+OldDateFeature.java:5: error: cannot find symbol
+    JsonMapper mapper = JsonMapper.builder().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
+                                                                         ^
+  symbol:   variable WRITE_DATES_AS_TIMESTAMPS
+  location: class SerializationFeature
+1 error

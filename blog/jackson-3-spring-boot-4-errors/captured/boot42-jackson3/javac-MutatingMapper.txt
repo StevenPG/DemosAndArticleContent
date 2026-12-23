@@ -1,0 +1,36 @@
+MutatingMapper.java:10: error: cannot find symbol
+        mapper.registerModule(new SimpleModule());
+              ^
+  symbol:   method registerModule(SimpleModule)
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:11: error: cannot find symbol
+        mapper.findAndRegisterModules();
+              ^
+  symbol:   method findAndRegisterModules()
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:12: error: cannot find symbol
+        mapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, true);
+              ^
+  symbol:   method configure(DeserializationFeature,boolean)
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:13: error: cannot find symbol
+        mapper.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
+              ^
+  symbol:   method enable(DeserializationFeature)
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:14: error: cannot find symbol
+        mapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+              ^
+  symbol:   method setSerializationInclusion(Include)
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:15: error: cannot find symbol
+        mapper.setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+              ^
+  symbol:   method setPropertyNamingStrategy(PropertyNamingStrategy)
+  location: variable mapper of type ObjectMapper
+MutatingMapper.java:16: error: cannot find symbol
+        return mapper.copy();
+                     ^
+  symbol:   method copy()
+  location: variable mapper of type ObjectMapper
+7 errors

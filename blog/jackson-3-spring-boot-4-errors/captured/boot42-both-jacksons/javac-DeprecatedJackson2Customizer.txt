@@ -1,0 +1,5 @@
+DeprecatedJackson2Customizer.java:6: warning: [removal] Jackson2ObjectMapperBuilderCustomizer in org.springframework.boot.jackson2.autoconfigure has been deprecated and marked for removal
+    Jackson2ObjectMapperBuilderCustomizer customizer() {
+    ^
+warning: [removal] Jackson2ObjectMapperBuilder in org.springframework.http.converter.json has been deprecated and marked for removal
+2 warnings

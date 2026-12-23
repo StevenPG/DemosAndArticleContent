@@ -1,0 +1,9 @@
+OldJavaTimeModule.java:1: error: package com.fasterxml.jackson.datatype.jsr310 does not exist
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+                                            ^
+OldJavaTimeModule.java:5: error: cannot find symbol
+    JsonMapper mapper = JsonMapper.builder().addModule(new JavaTimeModule()).build();
+                                                           ^
+  symbol:   class JavaTimeModule
+  location: class OldJavaTimeModule
+2 errors
