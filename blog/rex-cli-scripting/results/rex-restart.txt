@@ -1,0 +1,7 @@
+before: finished job exits 5
+Rex server stopped.
+Error: wait timed out after 3s: context deadline exceeded
+after: exit 1
+its output, searched for 'build output': 0 matches
+the Python pane now says: -bash: syntax error near unexpected token `x'
+exit=0

@@ -1,0 +1,8 @@
+[  0.1s] builds started
+[ 10.2s] inventory build exit code: 0
+[ 11.7s] orders build exit code: 0
+[ 16.2s] services healthy
+[ 16.3s] smoke test: {"sku":"bolt-m6","quantity":120,"accepted":true}
+[ 16.4s] inventory stopped with exit code: 130
+[ 16.8s] orders stopped with exit code: 130
+exit=0
