@@ -1,0 +1,156 @@
+namespace app
+
+/// `DIR` or `DIR/retention.conf` does not exist.
+struct Missing {
+    what: str
+}
+
+priv fn byte_order(a: Vec<u8>, b: Vec<u8>) -> Ordering {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        if a[i] < b[i] {
+            return .Less
+        }
+        if a[i] > b[i] {
+            return .Greater
+        }
+    }
+    if a.len() < b.len() {
+        .Less
+    } else if a.len() > b.len() {
+        .Greater
+    } else {
+        .Equal
+    }
+}
+
+priv fn read_rules(dir: std.path.OsPath) -> Vec<Rule> needs { std.sys.Fs } fails { BadRule, Missing, std.sys.IoError } {
+    if dir.is_empty() {
+        fail Missing { what: "DIR" }
+    }
+    let path = dir.join(std.bytes.of_str("retention.conf").view_of())
+    let text: Vec<u8> = try {
+        std.sys.Fs.read_os(path)?
+    } catch {
+        std.sys.IoError { path: at, kind } => {
+            match kind {
+                .NotFound | .NotDir => { fail Missing { what: "DIR or DIR/retention.conf" } }
+                _ => { fail std.sys.IoError { path: at, kind } }
+            }
+        }
+    }
+    parse_rules(text.view_of())?
+}
+
+/// Names of the regular files directly inside `dir`, in ascending byte order.
+priv fn regular_files(dir: std.path.OsPath) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let listing = std.sys.Fs.list_lossless(dir.to_str()?)?
+    let names: Vec<Vec<u8>> = []
+    for entry in listing.entries {
+        if entry.kind is .File {
+            names.push(std.bytes.of_str(entry.name))
+        }
+    }
+    // Names that are not UTF-8 come without a kind.
+    for raw in listing.invalid {
+        if std.sys.Fs.stat_os(dir.join(raw.view_of()))?.kind is .File {
+            names.push(raw.clone())
+        }
+    }
+    names.sort_by { a, b => byte_order(a, b) }
+    names
+}
+
+/// The first of `name`, `name.1`, `name.2`, ... that is not taken in `archive`.
+priv fn free_path(archive: std.path.OsPath, name: [u8]) -> std.path.OsPath needs { std.sys.Fs } fails { std.sys.IoError } {
+    let candidate = name.to_vec()
+    loop (n: u64 = 1) {
+        let path = archive.join(candidate.view_of())
+        if !std.sys.Fs.exists_os(path)? {
+            return path
+        }
+        candidate = name.to_vec()
+        candidate.push('.')
+        for c in std.bytes.of_str("$n") {
+            candidate.push(c)
+        }
+        continue(n + 1)
+    }
+}
+
+/// Fails as creating `archive` would when something other than a directory is in the way.
+priv fn check_archive_dir(archive: std.path.OsPath) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.sys.Fs.exists_os(archive)? {
+        let kind = std.sys.Fs.stat_os(archive)?.kind
+        if !(kind is .Dir) && !(kind is .Symlink) {
+            fail std.sys.IoError { path: archive.to_str_lossy(), kind: .Exists }
+        }
+    }
+}
+
+priv fn append_log(dir: std.path.OsPath, now: u64, verb: str, name: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let line = std.bytes.Bytes.new()
+    line.push_u64(now)
+    line.push_str(" $verb ")
+    line.push_bytes(name)
+    line.push_byte('\n')
+    let path = dir.join(std.bytes.of_str("sweep.log").view_of())
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(path, std.sys.OpenHow.Append, 420)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line.view_of())?
+}
+
+/// Applies the retention policy of `dir` as of `now` (Unix seconds, UTC), appending the report to
+/// `out`. A dry run reports the same and changes nothing.
+fn sweep(dir: std.path.OsPath, now: u64, dry: bool, mut out: std.bytes.Bytes) needs { std.sys.Fs } fails { BadRule, Missing, std.sys.IoError } {
+    let rules = read_rules(dir)?
+    let names: Vec<Vec<u8>> = try {
+        regular_files(dir)?
+    } catch {
+        std.Malformed { .. } => { fail std.sys.IoError { path: dir.to_str_lossy(), kind: .Invalid } }
+        std.sys.IoError { path, kind } => { fail std.sys.IoError { path, kind } }
+    }
+    let today = (now / 86400).to_i64()
+    let archive = dir.join(std.bytes.of_str("archive").view_of())
+    let archived: u64 = 0
+    let deleted: u64 = 0
+    let kept: u64 = 0
+    let ignored: u64 = 0
+    for name in names {
+        let bytes = name.view_of()
+        if same_bytes(bytes, std.bytes.of_str("retention.conf").view_of()) || same_bytes(bytes, std.bytes.of_str("sweep.log").view_of()) {
+            continue
+        }
+        let .Some(found) = match_rule(rules.view_of(), bytes) else {
+            ignored += 1
+            continue
+        }
+        let age = today - found.day
+        if age <= 0 || age.to_u64() <= found.days {
+            kept += 1
+            continue
+        }
+        let from = dir.join(bytes)
+        let verb = if found.archive { "archive" } else { "delete" }
+        if found.archive {
+            check_archive_dir(archive)?
+            if !dry {
+                std.sys.Fs.make_dir_all(archive.to_str_lossy())?
+                std.sys.Fs.rename_os(from, free_path(archive, bytes)?)?
+            }
+            archived += 1
+        } else {
+            if !dry {
+                std.sys.Fs.remove_os(from)?
+            }
+            deleted += 1
+        }
+        out.push_str("$verb ")
+        out.push_bytes(bytes)
+        out.push_byte('\n')
+        if !dry {
+            append_log(dir, now, verb, bytes)?
+        }
+    }
+    out.push_str("archived=$archived deleted=$deleted kept=$kept ignored=$ignored\n")
+}

@@ -1,0 +1,16 @@
+namespace app
+
+/// Command line: `[--dry-run] DIR`.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let args = std.os.args()
+    let dry = args.len() == 2 && args[0] == "--dry-run"
+    if !dry && args.len() != 1 { return usage() }
+    let at: u64 = if dry { 1 } else { 0 }
+    if args[at].starts_with("-") { return usage() }
+    run(args[at], dry)
+}
+
+priv fn usage() -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("usage: sweep [--dry-run] DIR")
+    64
+}

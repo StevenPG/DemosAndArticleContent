@@ -1,0 +1,132 @@
+namespace app
+
+// Every test runs on the in-memory file system with a fixed time: no real disk or clock.
+
+/// 2026-12-30T12:00:00Z.
+const NOW: u64 = 1798632000
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn setup(conf: str, names: [str]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/d")?
+    put("/d/retention.conf", conf)?
+    for name in names {
+        put("/d/$name", name)?
+    }
+}
+
+priv fn report(dry: bool) -> str needs { std.sys.Fs } fails { BadRule, Missing, std.sys.IoError, std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    sweep(std.path.OsPath.from_str("/d"), NOW, dry, mut out)?
+    out.to_str()?
+}
+
+priv fn bad_line(conf: str) -> u64 {
+    try {
+        let _ = parse_rules(std.bytes.of_str(conf).view_of())?
+        0
+    } catch {
+        BadRule { line, .. } => line
+    }
+}
+
+test "age must be greater than DAYS" {
+    provide { std.sys.MemFs } {
+        setup(".log 10 delete\n", ["a-2026-12-19.log", "b-2026-12-20.log", "c-2027-01-01.log"])?
+        assert report(false)? == "delete a-2026-12-19.log\narchived=0 deleted=1 kept=2 ignored=0\n"
+        assert !std.sys.Fs.exists("/d/a-2026-12-19.log")?
+        assert std.sys.Fs.exists("/d/b-2026-12-20.log")?
+        assert std.sys.Fs.read_text("/d/sweep.log")? == "1798632000 delete a-2026-12-19.log\n"
+    }
+}
+
+test "archive never overwrites" {
+    provide { std.sys.MemFs } {
+        setup(".log 0 archive\n", ["a-2026-01-01.log"])?
+        std.sys.Fs.make_dir_all("/d/archive")?
+        put("/d/archive/a-2026-01-01.log", "old")?
+        put("/d/archive/a-2026-01-01.log.1", "older")?
+        assert report(false)? == "archive a-2026-01-01.log\narchived=1 deleted=0 kept=0 ignored=0\n"
+        assert std.sys.Fs.read_text("/d/archive/a-2026-01-01.log")? == "old"
+        assert std.sys.Fs.read_text("/d/archive/a-2026-01-01.log.1")? == "older"
+        assert std.sys.Fs.read_text("/d/archive/a-2026-01-01.log.2")? == "a-2026-01-01.log"
+        assert !std.sys.Fs.exists("/d/a-2026-01-01.log")?
+    }
+}
+
+test "dry run prints the same and changes nothing" {
+    provide { std.sys.MemFs } {
+        setup(".log 1 archive\n.tmp 1 delete\n", ["b-2026-01-01.tmp", "a-2026-01-01.log"])?
+        let want = "archive a-2026-01-01.log\ndelete b-2026-01-01.tmp\narchived=1 deleted=1 kept=0 ignored=0\n"
+        assert report(true)? == want
+        assert std.sys.Fs.exists("/d/a-2026-01-01.log")?
+        assert std.sys.Fs.exists("/d/b-2026-01-01.tmp")?
+        assert !std.sys.Fs.exists("/d/archive")?
+        assert !std.sys.Fs.exists("/d/sweep.log")?
+        assert report(false)? == want
+        assert std.sys.Fs.read_text("/d/sweep.log")? == "1798632000 archive a-2026-01-01.log\n1798632000 delete b-2026-01-01.tmp\n"
+    }
+}
+
+test "only real dates and exact suffixes count" {
+    provide { std.sys.MemFs } {
+        setup(".gz 0 delete\n.tar.gz 0 archive\n", [
+            "-2026-01-01.gz",
+            "a-2026-02-30.gz",
+            "a-2026-01-01.gz.bak",
+            "b-2026-01-01.tar.gz",
+            "B-2024-02-29.gz",
+            "notes.txt",
+            "sweep.log",
+        ])?
+        std.sys.Fs.make_dir_all("/d/sub-2026-01-01.gz")?
+        assert report(false)? == "delete B-2024-02-29.gz\narchive b-2026-01-01.tar.gz\narchived=1 deleted=1 kept=0 ignored=4\n"
+    }
+}
+
+test "first matching rule applies" {
+    provide { std.sys.MemFs } {
+        setup(".log 36500 delete\n.log 0 delete\n", ["a-2026-01-01.log"])?
+        assert report(false)? == "archived=0 deleted=0 kept=1 ignored=0\n"
+    }
+}
+
+test "rules are validated with line numbers" {
+    assert bad_line("# c\n\n.log  0  archive\n.a 36500 delete\n") == 0
+    assert bad_line(".log 1 delete\nlog 1 delete\n") == 2
+    assert bad_line(". 1 delete") == 1
+    assert bad_line(".log 36501 delete") == 1
+    assert bad_line(".log 99999999999999999999999 delete") == 1
+    assert bad_line(".log +1 delete") == 1
+    assert bad_line(".log 1 remove") == 1
+    assert bad_line(".log 1") == 1
+    assert bad_line(".log 1 delete extra") == 1
+    assert bad_line(" # not a comment") == 1
+}
+
+test "epoch days" {
+    assert epoch_day(1970, 1, 1) == 0
+    assert epoch_day(2000, 3, 1) == 11017
+    assert epoch_day(2026, 12, 30) == (NOW / 86400).to_i64()
+}
+
+test "exit statuses" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        let args: Vec<std.bytes.Bytes> = [std.bytes.Bytes.new()]
+        args[0].push_str("/d")
+        assert run_cli(args.view_of(), NOW) == 3
+        std.sys.Fs.make_dir_all("/d")?
+        assert run_cli(args.view_of(), NOW) == 3
+        put("/d/retention.conf", "bad\n")?
+        assert run_cli(args.view_of(), NOW) == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        put("/d/retention.conf", ".log 0 archive\n")?
+        put("/d/a-2026-01-01.log", "x")?
+        put("/d/archive", "in the way")?
+        assert run_cli(args.view_of(), NOW) == 1
+        let none: Vec<std.bytes.Bytes> = []
+        assert run_cli(none.view_of(), NOW) == 64
+    }
+}

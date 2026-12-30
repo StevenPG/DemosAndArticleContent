@@ -1,0 +1,132 @@
+namespace app
+
+/// 2026-12-30T12:00:00Z.
+const NOON: u64 = 1_798_632_000
+
+fn set_clock() needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.seconds(NOON.to_i64()))
+}
+
+fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(path, text)?
+}
+
+fn setup(conf: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    set_clock()
+    std.sys.Fs.make_dir_all("d")?
+    put("d/retention.conf", conf)?
+}
+
+fn has(path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists(path)?
+}
+
+test "age equal to DAYS is kept, one more is acted on" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup(".log 10 delete\n")?
+        put("d/a-2026-12-20.log", "")?
+        put("d/b-2026-12-19.log", "")?
+        put("d/c-2027-01-01.log", "")?
+        sweep("d", false)?
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == "delete b-2026-12-19.log\narchived=0 deleted=1 kept=2 ignored=0\n"
+        assert has("d/a-2026-12-20.log")?
+        assert !has("d/b-2026-12-19.log")?
+        assert std.sys.Fs.read_text("d/sweep.log")? == "1798632000 delete b-2026-12-19.log\n"
+    }
+}
+
+test "archive takes the first free name and never overwrites" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup(".log 0 archive\n")?
+        std.sys.Fs.make_dir_all("d/archive")?
+        put("d/archive/a-2026-01-01.log", "old")?
+        put("d/archive/a-2026-01-01.log.1", "older")?
+        put("d/a-2026-01-01.log", "new")?
+        sweep("d", false)?
+        assert std.sys.Fs.read_text("d/archive/a-2026-01-01.log")? == "old"
+        assert std.sys.Fs.read_text("d/archive/a-2026-01-01.log.1")? == "older"
+        assert std.sys.Fs.read_text("d/archive/a-2026-01-01.log.2")? == "new"
+        assert !has("d/a-2026-01-01.log")?
+    }
+}
+
+test "dry run prints the same output and changes nothing" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup(".log 0 archive\n.tmp 0 delete\n")?
+        put("d/a-2026-01-01.log", "")?
+        put("d/b-2026-01-01.tmp", "")?
+        sweep("d", true)?
+        let dry = std.sys.Stdio.CaptureControl.stdout_text()?
+        assert has("d/a-2026-01-01.log")?
+        assert has("d/b-2026-01-01.tmp")?
+        assert !has("d/archive")?
+        assert !has("d/sweep.log")?
+        std.sys.Stdio.CaptureControl.clear_stdout()
+        sweep("d", false)?
+        assert dry == std.sys.Stdio.CaptureControl.stdout_text()?
+        assert dry == "archive a-2026-01-01.log\ndelete b-2026-01-01.tmp\narchived=1 deleted=1 kept=0 ignored=0\n"
+        assert has("d/archive/a-2026-01-01.log")?
+    }
+}
+
+test "byte order, ignored files, subdirectories and skipped names" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup("# comment\n\n.gz 0 delete\n.tar.gz 0 archive\n.log 0 delete\n.log 9999 archive\n")?
+        std.sys.Fs.make_dir_all("d/sub-2026-01-01.log")?
+        put("d/sweep.log", "")?
+        put("d/b-2026-01-01.log", "")?
+        put("d/B-2026-01-01.log", "")?
+        put("d/x-2026-01-01.tar.gz", "")?
+        put("d/x-2026-02-30.log", "")?
+        put("d/-2026-01-01.log", "")?
+        put("d/x-2026-01-01.log.bak", "")?
+        sweep("d", true)?
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == "delete B-2026-01-01.log\ndelete b-2026-01-01.log\narchive x-2026-01-01.tar.gz\narchived=1 deleted=2 kept=0 ignored=3\n"
+    }
+}
+
+test "first invalid rule is reported and nothing changes" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup(".log 0 delete\n\n.tmp 36501 delete\n. 1 delete\n")?
+        put("d/a-2026-01-01.log", "")?
+        assert run(["d"]) == 2
+        assert std.sys.Stdio.CaptureControl.stdout_text()? == ""
+        assert std.sys.Stdio.CaptureControl.stderr_text()?.starts_with("retention.conf:3: ")
+        assert has("d/a-2026-01-01.log")?
+    }
+}
+
+test "exit statuses for missing input, usage and I/O errors" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Stdio.Capture } {
+        setup(".log 0 archive\n")?
+        assert run(["nowhere"]) == 3
+        assert run([""]) == 3
+        assert run([]) == 64
+        assert run(["--dry-run"]) == 64
+        assert run(["--force"]) == 64
+        assert run(["d", "--dry-run"]) == 64
+        put("d/a-2026-01-01.log", "")?
+        put("d/archive", "not a directory")?
+        assert run(["--dry-run", "d"]) == 1
+        assert run(["d"]) == 1
+        assert has("d/a-2026-01-01.log")?
+    }
+}
+
+test "rule syntax" {
+    for good in [".a 0 delete", "  .tar.gz   36500  archive  ", ".log 007 delete"] {
+        assert parse_rules(good)?.len() == 1
+    }
+    for bad in ["log 1 delete", ". 1 delete", ".log -1 delete", ".log +1 delete", ".log 1.5 delete",
+                ".log 99999999999999999999 delete", ".log 1 remove", ".log 1", ".log 1 delete x", ".log\t1\tdelete"] {
+        assert (try parse_rules(bad)).is_err()
+    }
+}
+
+test "day numbers" {
+    assert day_number(1970, 1, 1) == 0
+    assert day_number(2000, 3, 1) == 11017
+    assert day_number(2026, 12, 30) == 20817
+    assert day_number(2024, 3, 1) - day_number(2024, 2, 28) == 2
+    assert day_number(0, 1, 1) == -719528
+}

@@ -1,0 +1,97 @@
+namespace app
+
+/// A half-open range `from..to` of bytes within one line.
+@derive(Copy)
+pub struct Span { pub from: u64, pub to: u64 }
+
+/// The required fields of a valid line. `path` indexes into the line; nothing is copied.
+@derive(Copy)
+pub struct Fields { pub path: Span, pub status: u64, pub dur: u64 }
+
+/// Parses one non-empty line (without its `\n`), or returns `.None` for a bad line.
+/// `keys` is scratch space, reused between lines so that no line allocates.
+pub fn parse_line(line: [u8], mut keys: Vec<Span>) -> Option<Fields> {
+    keys.clear()
+    let path = Span { from: 0, to: 0 }
+    // Zero means "not seen": a real status is at least 100.
+    let status: u64 = 0
+    let dur: u64 = 0
+    let has_dur = false
+    let at: u64 = 0
+    while true {
+        let key_from = at
+        while at < line.len() && is_key_byte(line[at]) {
+            at = at + 1
+        }
+        if at == key_from || at >= line.len() || line[at] != '=' { return .None }
+        let key = Span { from: key_from, to: at }
+        keys.push(key)
+        at = at + 1
+
+        let value = Span { from: at, to: at }
+        if at < line.len() && line[at] == '"' {
+            value.from = at + 1
+            value.to = line.find_byte(value.from, line.len(), '"')
+            if value.to == line.len() { return .None }
+            at = value.to + 1
+        } else {
+            while at < line.len() && line[at] != ' ' {
+                if line[at] == '"' || line[at] == '=' { return .None }
+                at = at + 1
+            }
+            value.to = at
+        }
+
+        let name = line[key.from..key.to]
+        let text = line[value.from..value.to]
+        if std.bytes.cmp(name, "path") == .Equal {
+            if text.is_empty() { return .None }
+            path = value
+        } else if std.bytes.cmp(name, "status") == .Equal {
+            if text.len() != 3 { return .None }
+            let .Some(n) = decimal(text) else { return .None }
+            if n < 100 || n > 599 { return .None }
+            status = n
+        } else if std.bytes.cmp(name, "dur") == .Equal {
+            if text.is_empty() || text.len() > 18 { return .None }
+            let .Some(n) = decimal(text) else { return .None }
+            dur = n
+            has_dur = true
+        }
+
+        if at == line.len() { break }
+        if line[at] != ' ' { return .None }
+        at = at + 1
+    }
+    // An empty path was rejected above, so `path.to == 0` means there was none.
+    if path.to == 0 || status == 0 || !has_dur { return .None }
+    if has_duplicate(line, mut keys) { return .None }
+    .Some(Fields { path, status, dur })
+}
+
+priv fn is_key_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// The value of at most 18 decimal digits, or `.None` if any byte is not a digit.
+priv fn decimal(text: [u8]) -> Option<u64> {
+    let n: u64 = 0
+    for b in text {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Whether two keys are equal. Sorting keeps a line with very many keys from taking quadratic time.
+priv fn has_duplicate(line: [u8], mut keys: Vec<Span>) -> bool {
+    keys.sort_unstable_by { (a: Span, b: Span) -> std.Ordering =>
+        std.bytes.cmp(line[a.from..a.to], line[b.from..b.to])
+    }
+    for i in 1..keys.len() {
+        let a = keys[i - 1]
+        let b = keys[i]
+        if std.bytes.cmp(line[a.from..a.to], line[b.from..b.to]) == .Equal { return true }
+    }
+    false
+}

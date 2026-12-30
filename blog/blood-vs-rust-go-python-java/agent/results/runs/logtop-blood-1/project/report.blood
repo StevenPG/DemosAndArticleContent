@@ -1,0 +1,74 @@
+namespace app
+
+/// Running totals for one path.
+@derive(Copy)
+pub struct Stats { pub count: u64, pub errors: u64, pub total: u64, pub max: u64 }
+
+/// Reads the whole log in `data` and appends the report to `out`.
+pub fn summarise(data: [u8], mut out: std.bytes.Bytes) needs { std.sys.Random } fails { std.sys.IoError } {
+    // Paths come from the log, so the map is seeded against hash flooding.
+    let paths: std.SecureMap<Vec<u8>, Stats> = std.SecureMap.new()?
+    let keys: Vec<Span> = Vec.new()
+    let lines: u64 = 0
+    let bad: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let end = data.find_byte(at, data.len(), '\n')
+        let line = data[at..end]
+        at = end + 1
+        if line.is_empty() { continue }
+        lines = lines + 1
+        let .Some(f) = parse_line(line, mut keys) else {
+            bad = bad + 1
+            continue
+        }
+        let path = line[f.path.from..f.path.to]
+        let error: u64 = if f.status >= 500 { 1 } else { 0 }
+        if paths.index_of_slice_opt(path) is .Some(i) {
+            let all = paths.values_view_mut()
+            all[i].count = all[i].count + 1
+            all[i].errors = all[i].errors + error
+            all[i].total = all[i].total + f.dur
+            all[i].max = std.num.max(all[i].max, f.dur)
+        } else {
+            paths.insert(path.to_vec(), Stats { count: 1, errors: error, total: f.dur, max: f.dur })
+        }
+    }
+    write_top(paths.keys_view(), paths.values_view(), mut out)
+    out.push_str("lines=")
+    out.push_u64(lines)
+    out.push_str(" bad=")
+    out.push_u64(bad)
+    out.push_byte('\n')
+}
+
+/// Appends up to 5 paths, by total descending and then path bytes ascending.
+priv fn write_top(paths: [Vec<u8>], stats: [Stats], mut out: std.bytes.Bytes) {
+    let order: Vec<u64> = Vec.with_capacity(paths.len())
+    for i in 0..paths.len() {
+        order.push(i)
+    }
+    order.sort_unstable_by { (a: u64, b: u64) -> std.Ordering =>
+        if stats[a].total > stats[b].total {
+            .Less
+        } else if stats[a].total < stats[b].total {
+            .Greater
+        } else {
+            std.bytes.cmp(paths[a], paths[b])
+        }
+    }
+    for rank in 0..std.num.min(order.len(), 5) {
+        let i = order[rank]
+        let s = stats[i]
+        out.push_bytes(paths[i])
+        out.push_str(" count=")
+        out.push_u64(s.count)
+        out.push_str(" errors=")
+        out.push_u64(s.errors)
+        out.push_str(" total=")
+        out.push_u64(s.total)
+        out.push_str(" max=")
+        out.push_u64(s.max)
+        out.push_byte('\n')
+    }
+}

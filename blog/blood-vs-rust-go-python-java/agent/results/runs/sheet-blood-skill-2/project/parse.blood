@@ -1,0 +1,258 @@
+/// Cell names and expressions. Everything here is iterative, so no input can exhaust the stack.
+namespace app
+
+/// One postfix instruction. `SUM(a, b, c)` compiles to `a b Add c Add`, so partial sums are
+/// checked as they happen; `MIN` and `MAX` fold the same way.
+@derive(Copy)
+pub enum Op {
+    Num { v: i64 },
+    Ref { key: u64 },
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Neg,
+    Min,
+    Max,
+}
+
+/// An operator or opening bracket still waiting on the shunting-yard stack.
+@derive(Copy)
+enum Pending {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Neg,
+    Paren,
+    Call { f: Op, has_prev: bool },
+}
+
+/// Rows are below this, so `column * ROW_LIMIT + row` orders cells the way they are printed.
+pub const ROW_LIMIT: u64 = 1000000
+
+pub fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' }
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+/// First position at or after `at` that is not a space or tab.
+pub fn skip_blanks(s: [u8], at: u64) -> u64 {
+    let i = at
+    while i < s.len() && is_blank(s[i]) {
+        i += 1
+    }
+    i
+}
+
+fn letters_end(s: [u8], at: u64) -> u64 {
+    let i = at
+    while i < s.len() && is_upper(s[i]) {
+        i += 1
+    }
+    i
+}
+
+fn digits_end(s: [u8], at: u64) -> u64 {
+    let i = at
+    while i < s.len() && is_digit(s[i]) {
+        i += 1
+    }
+    i
+}
+
+/// Key of the name made of letters `s[start..mid]` and digits `s[mid..end]`, if it is valid.
+/// Columns count in bijective base 26, so shorter names sort first.
+fn name_key(s: [u8], start: u64, mid: u64, end: u64) -> Option<u64> {
+    let letters = mid - start
+    let digits = end - mid
+    if letters < 1 || letters > 3 || digits < 1 || digits > 6 {
+        return .None
+    }
+    if s[mid] == '0' {
+        return .None
+    }
+    let col: u64 = 0
+    for i in start..mid {
+        col = col * 26 + (s[i] - 'A').to_u64() + 1
+    }
+    let row: u64 = 0
+    for i in mid..end {
+        row = row * 10 + (s[i] - '0').to_u64()
+    }
+    .Some(col * ROW_LIMIT + row)
+}
+
+/// Key of `s` when the whole of it is a cell name.
+pub fn cell_key(s: [u8]) -> Option<u64> {
+    let mid = letters_end(s, 0)
+    let end = digits_end(s, mid)
+    if end != s.len() {
+        return .None
+    }
+    name_key(s, 0, mid, end)
+}
+
+/// Append the printed form of `key`.
+pub fn push_name(key: u64, mut out: std.bytes.Bytes) {
+    // Letters come out last first.
+    let letters: Vec<u8> = []
+    let col = key / ROW_LIMIT
+    while col > 0 {
+        letters.push('A' + ((col - 1) % 26).to_u8())
+        col = (col - 1) / 26
+    }
+    while !letters.is_empty() {
+        out.push_byte(letters[letters.len() - 1])
+        letters.truncate(letters.len() - 1)
+    }
+    out.push_u64(key % ROW_LIMIT)
+}
+
+fn precedence(p: Pending) -> u64 {
+    match p {
+        .Add => 1,
+        .Sub => 1,
+        .Mul => 2,
+        .Div => 2,
+        .Neg => 3,
+        .Paren => 0,
+        .Call { .. } => 0,
+    }
+}
+
+/// Move pending operators that bind at least as tightly as `min` to the output.
+fn reduce(mut pending: Vec<Pending>, min: u64, mut ops: Vec<Op>) {
+    while !pending.is_empty() {
+        let top = pending[pending.len() - 1]
+        if precedence(top) < min {
+            break
+        }
+        match top {
+            .Add => ops.push(.Add),
+            .Sub => ops.push(.Sub),
+            .Mul => ops.push(.Mul),
+            .Div => ops.push(.Div),
+            .Neg => ops.push(.Neg),
+            .Paren => {},
+            .Call { .. } => {},
+        }
+        pending.truncate(pending.len() - 1)
+    }
+}
+
+/// Append the postfix form of expression `s` to `ops`. Returns false when `s` is not valid, in
+/// which case the caller discards whatever was appended.
+pub fn compile(s: [u8], mut ops: Vec<Op>) -> bool {
+    let pending: Vec<Pending> = []
+    let n = s.len()
+    let i: u64 = 0
+    let want_operand = true
+    while true {
+        i = skip_blanks(s, i)
+        if i >= n {
+            break
+        }
+        let c = s[i]
+        if want_operand {
+            if is_digit(c) {
+                let v: i64 = 0
+                while i < n && is_digit(s[i]) {
+                    let d = (s[i] - '0').to_u64().to_i64()
+                    if v > (std.i64.MAX - d) / 10 {
+                        return false
+                    }
+                    v = v * 10 + d
+                    i += 1
+                }
+                ops.push(.Num { v })
+                want_operand = false
+            } else if is_upper(c) {
+                let mid = letters_end(s, i)
+                let end = digits_end(s, mid)
+                if end > mid {
+                    let .Some(key) = name_key(s, i, mid, end) else { return false }
+                    ops.push(.Ref { key })
+                    want_operand = false
+                    i = end
+                } else {
+                    if mid - i != 3 {
+                        return false
+                    }
+                    let a = s[i]
+                    let b = s[i + 1]
+                    let d = s[i + 2]
+                    let f: Op = if a == 'S' && b == 'U' && d == 'M' {
+                        .Add
+                    } else if a == 'M' && b == 'I' && d == 'N' {
+                        .Min
+                    } else if a == 'M' && b == 'A' && d == 'X' {
+                        .Max
+                    } else {
+                        return false
+                    }
+                    let open = skip_blanks(s, mid)
+                    if open >= n || s[open] != '(' {
+                        return false
+                    }
+                    pending.push(.Call { f, has_prev: false })
+                    i = open + 1
+                }
+            } else if c == '(' {
+                pending.push(.Paren)
+                i += 1
+            } else if c == '-' {
+                pending.push(.Neg)
+                i += 1
+            } else {
+                return false
+            }
+        } else {
+            if c == '+' || c == '-' || c == '*' || c == '/' {
+                let op: Pending = if c == '+' {
+                    .Add
+                } else if c == '-' {
+                    .Sub
+                } else if c == '*' {
+                    .Mul
+                } else {
+                    .Div
+                }
+                reduce(mut pending, precedence(op), mut ops)
+                pending.push(op)
+                want_operand = true
+            } else if c == ',' || c == ')' {
+                reduce(mut pending, 1, mut ops)
+                if pending.is_empty() {
+                    return false
+                }
+                let top = pending[pending.len() - 1]
+                pending.truncate(pending.len() - 1)
+                match top {
+                    .Call { f, has_prev } => {
+                        // Fold this argument into the ones before it.
+                        if has_prev {
+                            ops.push(f)
+                        }
+                        if c == ',' {
+                            pending.push(.Call { f, has_prev: true })
+                            want_operand = true
+                        }
+                    },
+                    _ => {
+                        if c == ',' {
+                            return false
+                        }
+                    },
+                }
+            } else {
+                return false
+            }
+            i += 1
+        }
+    }
+    if want_operand {
+        return false
+    }
+    reduce(mut pending, 1, mut ops)
+    pending.is_empty()
+}

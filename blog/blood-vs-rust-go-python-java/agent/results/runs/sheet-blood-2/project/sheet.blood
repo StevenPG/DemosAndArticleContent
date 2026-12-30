@@ -1,0 +1,210 @@
+namespace app
+
+/// A fatal input error on the given 1-based line.
+@derive(Copy)
+pub struct BadLine { line: u64 }
+
+@derive(Copy)
+enum Value {
+    Int { v: i64 },
+    Parse,
+    Cycle,
+    Ref,
+    Div0,
+    Overflow,
+}
+
+/// Where a definition's expression sits in the input.
+@derive(Copy)
+struct Span { from: u64, to: u64 }
+
+/// A cell's compiled expression is `code[from..to]`.
+@derive(Copy)
+struct Cell { from: u64, to: u64, parsed: bool }
+
+/// Evaluates a whole sheet and returns the text to print.
+pub fn run_sheet(input: [u8]) -> std.bytes.Bytes fails { BadLine } {
+    let defs = read_definitions(input)?
+    let keys = Vec.with_capacity<u64>(defs.len())
+    for key in defs.keys_view() {
+        keys.push(key)
+    }
+    keys.sort()
+
+    // Cells are numbered in output order.
+    let index = Map.new<u64, u64>()
+    let cells = Vec.with_capacity<Cell>(keys.len())
+    let code = Vec.new<Op>()
+    for i in 0..keys.len() {
+        index.insert(keys[i], i)
+        let span = defs.lookup(keys[i]) ?? Span { from: 0, to: 0 }
+        let from = code.len()
+        let parsed = try {
+            compile(input[span.from..span.to], mut code)?
+            true
+        } catch {
+            BadExpr {} => false
+        }
+        if !parsed {
+            code.truncate(from)
+        }
+        cells.push(Cell { from, to: code.len(), parsed })
+    }
+
+    let values = solve(cells, code, index)
+    let out = std.bytes.Bytes.new()
+    for i in 0..keys.len() {
+        push_name(mut out, keys[i])
+        out.push_str(" = ")
+        match values[i] {
+            .Int { v } => out.push_i64(v),
+            .Parse => out.push_str("#PARSE"),
+            .Cycle => out.push_str("#CYCLE"),
+            .Ref => out.push_str("#REF"),
+            .Div0 => out.push_str("#DIV0"),
+            .Overflow => out.push_str("#OVERFLOW"),
+        }
+        out.push_byte('\n')
+    }
+    out
+}
+
+/// Maps each cell key to its last definition.
+fn read_definitions(input: [u8]) -> Map<u64, Span> fails { BadLine } {
+    let defs = Map.new<u64, Span>()
+    let start: u64 = 0
+    let line: u64 = 0
+    while start < input.len() {
+        line += 1
+        let end = start
+        while end < input.len() && input[end] != '\n' {
+            end += 1
+        }
+        let first = start
+        while first < end && is_blank(input[first]) {
+            first += 1
+        }
+        if first < end && input[first] != '#' {
+            let eq = first
+            while eq < end && input[eq] != '=' {
+                eq += 1
+            }
+            if eq == end {
+                fail BadLine { line }
+            }
+            let last = eq
+            while last > first && is_blank(input[last - 1]) {
+                last -= 1
+            }
+            let .Some(key) = name_key(input[first..last]) else { fail BadLine { line } }
+            defs.insert(key, Span { from: eq + 1, to: end })
+        }
+        start = end + 1
+    }
+    defs
+}
+
+/// Evaluates cells in dependency order. A cell that never becomes ready is in
+/// a cycle or reaches one.
+fn solve(cells: Vec<Cell>, code: Vec<Op>, index: Map<u64, u64>) -> Vec<Value> {
+    let n = cells.len()
+    let values = Vec.filled<Value>(n, Value.Cycle)
+    let waiting = Vec.filled<u64>(n, 0)
+    let users = Vec.with_capacity<Vec<u64>>(n)
+    for _ in 0..n {
+        users.push(Vec.new<u64>())
+    }
+    for i in 0..n {
+        for pc in cells[i].from..cells[i].to {
+            match code[pc] {
+                .Ref { key } => {
+                    if index.lookup(key) is .Some(j) {
+                        users[j].push(i)
+                        waiting[i] += 1
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let ready = Vec.with_capacity<u64>(n)
+    for i in 0..n {
+        if waiting[i] == 0 {
+            ready.push(i)
+        }
+    }
+    let stack = Vec.new<i64>()
+    let next: u64 = 0
+    while next < ready.len() {
+        let i = ready[next]
+        next += 1
+        values[i] = evaluate(cells[i], code, index, values, mut stack)
+        for u in users[i] {
+            waiting[u] -= 1
+            if waiting[u] == 0 {
+                ready.push(u)
+            }
+        }
+    }
+    values
+}
+
+/// Runs one cell's postfix code, stopping at the first error.
+fn evaluate(cell: Cell, code: Vec<Op>, index: Map<u64, u64>, values: Vec<Value>, mut stack: Vec<i64>) -> Value {
+    if !cell.parsed {
+        return Value.Parse
+    }
+    stack.clear()
+    for pc in cell.from..cell.to {
+        match code[pc] {
+            .Num { v } => stack.push(v),
+            .Ref { key } => {
+                let .Some(j) = index.lookup(key) else { return Value.Ref }
+                match values[j] {
+                    .Int { v } => stack.push(v),
+                    error => return error,
+                }
+            }
+            .Neg => {
+                let a = take_top(mut stack)
+                if a == std.i64.MIN {
+                    return Value.Overflow
+                }
+                stack.push(-a)
+            }
+            op => {
+                let b = take_top(mut stack)
+                let a = take_top(mut stack)
+                match apply(op, a, b) {
+                    .Int { v } => stack.push(v),
+                    error => return error,
+                }
+            }
+        }
+    }
+    Value.Int { v: take_top(mut stack) }
+}
+
+/// Compiled code never pops an empty stack.
+fn take_top(mut stack: Vec<i64>) -> i64 {
+    stack.pop() ?? 0
+}
+
+fn apply(op: Op, a: i64, b: i64) -> Value {
+    try {
+        let v = match op {
+            .Add => std.i64.checked_add(a, b)?,
+            .Sub => std.i64.checked_sub(a, b)?,
+            .Mul => std.i64.checked_mul(a, b)?,
+            .Div => std.i64.checked_div(a, b)?,
+            .Min => if a < b { a } else { b },
+            .Max => if a > b { a } else { b },
+            _ => a,
+        }
+        Value.Int { v }
+    } catch {
+        std.Overflow { .. } => Value.Overflow
+        std.DivByZero { .. } => Value.Div0
+    }
+}

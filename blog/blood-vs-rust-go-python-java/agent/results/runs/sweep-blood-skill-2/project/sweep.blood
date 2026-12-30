@@ -1,0 +1,218 @@
+/// Retention logic. All file system, clock and output access goes through
+/// services, so tests can replace them.
+namespace app
+
+pub struct Rule { suffix: str, days: i64, delete: bool }
+
+pub struct BadRule { line: u64, reason: str }
+
+pub struct NoInput { path: str }
+
+@derive(Copy)
+pub struct Counts { archived: u64, deleted: u64, kept: u64, ignored: u64 }
+
+/// Applies the policy of `dir` and returns the exit status.
+pub fn run(dir: str, dry: bool) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    try {
+        sweep(dir, dry)?
+        0
+    } catch {
+        BadRule { line, reason } => {
+            std.sys.Stdio.eprintln("retention.conf:$line: $reason")
+            2
+        },
+        NoInput { path } => {
+            std.sys.Stdio.eprintln("sweep: not found: $path")
+            3
+        },
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("sweep: I/O error: $path: ${kind}")
+            1
+        },
+    }
+}
+
+priv fn sweep(dir: str, dry: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { BadRule, NoInput, std.sys.IoError } {
+    let rules = load_rules(dir)?
+    let listing = std.sys.Fs.list_lossless(dir)?
+    let names: Vec<Vec<u8>> = []
+    for entry in listing.entries {
+        names.push(std.bytes.of_str(entry.name))
+    }
+    for raw in listing.invalid {
+        names.push(raw.clone())
+    }
+    names.sort()
+
+    let today = floor_div(std.sys.Clock.wall().ns, 86400000000000)
+    let counts = Counts { archived: 0, deleted: 0, kept: 0, ignored: 0 }
+    for name in names {
+        let path = child(dir, name)
+        if std.sys.Fs.stat_os(path)?.kind != std.sys.FileKind.File { continue }
+        if is_bytes(name, "retention.conf") || is_bytes(name, "sweep.log") { continue }
+        match classify(name, rules) {
+            .None => counts.ignored += 1,
+            .Some(found) => {
+                let (at, day) = found
+                if today - day <= rules[at].days {
+                    counts.kept += 1
+                } else if rules[at].delete {
+                    if !dry { std.sys.Fs.remove_os(path)? }
+                    report("delete", name, dir, dry)?
+                    counts.deleted += 1
+                } else {
+                    if !dry { archive(dir, name)? }
+                    report("archive", name, dir, dry)?
+                    counts.archived += 1
+                }
+            },
+        }
+    }
+    let summary = "archived=${counts.archived} deleted=${counts.deleted} kept=${counts.kept} ignored=${counts.ignored}\n"
+    std.sys.Stdio.write_out(std.bytes.of_str(summary))?
+}
+
+priv fn child(dir: str, name: [u8]) -> std.path.OsPath {
+    let full = std.bytes.of_str("$dir/")
+    for b in name {
+        full.push(b)
+    }
+    std.path.OsPath.from_bytes(full)
+}
+
+priv fn is_bytes(name: [u8], text: str) -> bool {
+    if name.len() != text.len() { return false }
+    for i in 0..name.len() {
+        if name[i] != text.byte(i) { return false }
+    }
+    true
+}
+
+priv fn floor_div(a: i64, b: i64) -> i64 {
+    if a % b < 0 { a / b - 1 } else { a / b }
+}
+
+/// Moves `name` into `dir/archive` under the first free name.
+priv fn archive(dir: str, name: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = "$dir/archive"
+    std.sys.Fs.make_dir_all(folder)?
+    let target = child(folder, name)
+    loop (n: u64 = 1) {
+        if !std.sys.Fs.exists_os(target)? { break }
+        let numbered = std.bytes.Bytes.new()
+        numbered.push_bytes(name)
+        numbered.push_byte('.')
+        numbered.push_u64(n)
+        target = child(folder, numbered.view_of())
+        continue(n + 1)
+    }
+    std.sys.Fs.rename_os(child(dir, name), target)?
+}
+
+/// Prints one action and, unless this is a dry run, logs it.
+priv fn report(action: str, name: [u8], dir: str, dry: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let line = std.bytes.Bytes.new()
+    line.push_str(action)
+    line.push_byte(' ')
+    line.push_bytes(name)
+    line.push_byte('\n')
+    std.sys.Stdio.write_out(line.view_of())?
+    if dry { return }
+
+    let entry = std.bytes.Bytes.new()
+    entry.push_i64(floor_div(std.sys.Clock.wall().ns, 1000000000))
+    entry.push_byte(' ')
+    entry.push_bytes(line.view_of())
+    let fd = std.sys.Fs.open("$dir/sweep.log", std.sys.OpenHow.Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, entry.view_of())?
+}
+
+/// The first rule matching `name`, with the date of the file in days since 1970.
+priv fn classify(name: [u8], rules: [Rule]) -> Option<(u64, i64)> {
+    // "-YYYY-MM-DD" is 11 bytes and the stem at least one.
+    for i in 0..rules.len() {
+        let suffix = rules[i].suffix.len()
+        if name.len() < suffix + 12 { continue }
+        let end = name.len() - suffix
+        if !is_bytes(name[end..name.len()], rules[i].suffix) { continue }
+        if name[end - 11] != '-' { continue }
+        if parse_day(name[end - 10..end]) is .Some(day) { return .Some((i, day)) }
+    }
+    .None
+}
+
+/// `YYYY-MM-DD` naming a real calendar date, as days since 1970.
+priv fn parse_day(text: [u8]) -> Option<i64> {
+    for i in 0..text.len() {
+        let ok = if i == 4 || i == 7 { text[i] == '-' } else { is_digit(text[i]) }
+        if !ok { return .None }
+    }
+    try {
+        let s = std.text.from_utf8_slice(text)?
+        .Some(std.time.days_from_civil(std.time.parse_date(s)?))
+    } catch {
+        std.Malformed { .. } => .None,
+    }
+}
+
+priv fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+priv fn load_rules(dir: str) -> Vec<Rule> needs { std.sys.Fs } fails { BadRule, NoInput, std.sys.IoError } {
+    let path = "$dir/retention.conf"
+    // An empty DIR must not turn into the root directory.
+    if dir.is_empty() { fail NoInput { path: "(empty DIR)" } }
+    let bytes = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { path: failed, kind } => {
+            match kind {
+                .NotFound | .NotDir => fail NoInput { path: path.clone() },
+                _ => fail std.sys.IoError { path: failed.clone(), kind },
+            }
+        },
+    }
+
+    let rules: Vec<Rule> = []
+    let text = bytes.view_of()
+    loop (start: u64 = 0, number: u64 = 1) {
+        if start >= text.len() { break }
+        let end = start
+        while end < text.len() && text[end] != '\n' {
+            end += 1
+        }
+        let line = text[start..end]
+        // Comments are skipped before decoding, so they may hold any bytes.
+        if !(line.len() > 0 && line[0] == '#') {
+            let decoded = try { std.text.from_utf8_slice(line)? } catch {
+                std.Malformed { .. } => fail BadRule { line: number, reason: "not valid UTF-8" },
+            }
+            if !decoded.trim().is_empty() {
+                rules.push(parse_rule(decoded, number)?)
+            }
+        }
+        continue(end + 1, number + 1)
+    }
+    rules
+}
+
+priv fn parse_rule(text: str, line: u64) -> Rule fails { BadRule } {
+    let fields: Vec<str> = []
+    for part in text.split(" ") {
+        if !part.is_empty() { fields.push(part.clone()) }
+    }
+    if fields.len() != 3 { fail BadRule { line, reason: "expected SUFFIX DAYS ACTION" } }
+    if !fields[0].starts_with(".") || fields[0].len() < 2 {
+        fail BadRule { line, reason: "SUFFIX must be '.' followed by at least one character" }
+    }
+    let days: i64 = 0
+    for i in 0..fields[1].len() {
+        let b = fields[1].byte(i)
+        if !is_digit(b) { fail BadRule { line, reason: "DAYS must be decimal digits" } }
+        days = days * 10 + (b - '0').to_i64()
+        if days > 36500 { fail BadRule { line, reason: "DAYS must be at most 36500" } }
+    }
+    let delete = fields[2] == "delete"
+    if !delete && fields[2] != "archive" { fail BadRule { line, reason: "ACTION must be archive or delete" } }
+    Rule { suffix: fields[0].clone(), days, delete }
+}

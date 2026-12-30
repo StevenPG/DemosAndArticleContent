@@ -1,0 +1,71 @@
+namespace app
+
+priv fn parses(line: [u8]) -> bool {
+    let keys: Vec<Span> = Vec.new()
+    parse_line(line, mut keys).is_some()
+}
+
+priv fn has_path(line: [u8], path: [u8], status: u64, dur: u64) -> bool {
+    let keys: Vec<Span> = Vec.new()
+    let .Some(f) = parse_line(line, mut keys) else { return false }
+    std.bytes.cmp(line[f.path.from..f.path.to], path) == .Equal && f.status == status && f.dur == dur
+}
+
+test "parses required fields in any order and ignores others" {
+    assert has_path("path=/a status=200 dur=15", "/a", 200, 15)
+    assert has_path("dur=0 x_1= status=599 path=/b q=\"\"", "/b", 599, 0)
+}
+
+test "quoted values drop the quotes and may hold spaces and equals" {
+    assert has_path("path=\"/a b=c\" status=\"100\" dur=\"7\"", "/a b=c", 100, 7)
+}
+
+test "values may hold arbitrary bytes" {
+    assert has_path(b"path=/\xff\x00\r status=200 dur=1", b"/\xff\x00\r", 200, 1)
+}
+
+test "rejects bad spacing" {
+    assert !parses(" path=/a status=200 dur=1")
+    assert !parses("path=/a status=200 dur=1 ")
+    assert !parses("path=/a  status=200 dur=1")
+    assert !parses("path=/a\tstatus=200 dur=1")
+}
+
+test "rejects bad keys and pairs" {
+    assert !parses("path=/a status=200 dur=1 A=1")
+    assert !parses("path=/a status=200 dur=1 =1")
+    assert !parses("path=/a status=200 dur=1 flag")
+    assert !parses("path=/a status=200 dur=1 a-b=1")
+}
+
+test "rejects bad bare and quoted values" {
+    assert !parses("path=/a=b status=200 dur=1")
+    assert !parses("path=/a\" status=200 dur=1")
+    assert !parses("path=\"/a status=200 dur=1")
+    assert !parses("path=\"/a\"x status=200 dur=1")
+    assert !parses("path=\"/a\"b=1 status=200 dur=1")
+}
+
+test "rejects duplicate keys" {
+    assert !parses("path=/a status=200 dur=1 path=/a")
+    assert !parses("z=1 path=/a status=200 y=2 dur=1 z=3")
+}
+
+test "rejects missing required keys" {
+    assert !parses("status=200 dur=1")
+    assert !parses("path=/a dur=1")
+    assert !parses("path=/a status=200")
+}
+
+test "checks path, status and dur limits" {
+    assert !parses("path= status=200 dur=1")
+    assert !parses("path=\"\" status=200 dur=1")
+    assert !parses("path=/a status=099 dur=1")
+    assert !parses("path=/a status=600 dur=1")
+    assert !parses("path=/a status=0200 dur=1")
+    assert !parses("path=/a status=2x0 dur=1")
+    assert !parses("path=/a status=200 dur=")
+    assert !parses("path=/a status=200 dur=-1")
+    assert !parses("path=/a status=200 dur=1000000000000000000")
+    assert has_path("path=/a status=200 dur=999999999999999999", "/a", 200, 999999999999999999)
+}

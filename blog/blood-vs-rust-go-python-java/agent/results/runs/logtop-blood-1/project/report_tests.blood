@@ -1,0 +1,28 @@
+namespace app
+
+priv fn reports(data: [u8], want: [u8]) -> bool {
+    provide { std.sys.Random.Fixed } {
+        let out = std.bytes.Bytes.new()
+        summarise(data, mut out) ?? return false
+        std.bytes.cmp(out.view_of(), want) == .Equal
+    }
+}
+
+test "empty input and empty lines" {
+    assert reports("", "lines=0 bad=0\n")
+    assert reports("\n\n\n", "lines=0 bad=0\n")
+}
+
+test "totals per path, counting bad lines and a last line without newline" {
+    assert reports(
+        "path=/a status=200 dur=5\n\nnonsense\npath=/a status=500 dur=9\npath=\"/a\" status=499 dur=2",
+        "/a count=3 errors=1 total=16 max=9\nlines=4 bad=1\n",
+    )
+}
+
+test "keeps five paths, ordered by total then path bytes" {
+    assert reports(
+        b"path=f status=200 dur=1\npath=\xff status=200 dur=3\npath=b status=200 dur=3\npath=a status=200 dur=3\npath=ab status=200 dur=3\npath=z status=200 dur=9\n",
+        b"z count=1 errors=0 total=9 max=9\na count=1 errors=0 total=3 max=3\nab count=1 errors=0 total=3 max=3\nb count=1 errors=0 total=3 max=3\n\xff count=1 errors=0 total=3 max=3\nlines=6 bad=0\n",
+    )
+}

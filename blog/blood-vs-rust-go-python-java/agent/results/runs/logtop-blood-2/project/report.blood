@@ -1,0 +1,76 @@
+namespace app
+
+@derive(Copy)
+struct Stats { count: u64, errors: u64, total: u64, max: u64 }
+
+/// The report for a whole log: the top 5 paths by total `dur`, then the line counts.
+pub fn summarise(log: [u8]) -> Vec<u8> needs { std.sys.Random } fails { std.sys.IoError } {
+    // Paths come from the input, so hash them with a random key.
+    let paths: std.SecureMap<Vec<u8>, Stats> = std.SecureMap.new()?
+    let keys: Vec<Span> = Vec.new()
+    let lines: u64 = 0
+    let bad: u64 = 0
+    let next: u64 = 0
+    while next < log.len() {
+        let start = next
+        let end = std.bytes.find_byte(log, start, log.len(), '\n')
+        next = end + 1
+        if end == start { continue }
+        lines = lines + 1
+        let line = log[start..end]
+        let .Some(rec) = parse_line(line, mut keys) else {
+            bad = bad + 1
+            continue
+        }
+        let path = line[rec.path.from..rec.path.to]
+        let i: u64 = match paths.index_of_slice_opt(path) {
+            .Some(found) => found,
+            // The only copy of a path: the first time it is seen.
+            .None => paths.put(path.to_vec(), Stats { count: 0, errors: 0, total: 0, max: 0 }),
+        }
+        let all = paths.values_view_mut()
+        let s = all[i]
+        all[i] = Stats {
+            count: s.count + 1,
+            errors: if rec.status >= 500 { s.errors + 1 } else { s.errors },
+            total: s.total + rec.dur,
+            max: std.num.max(s.max, rec.dur),
+        }
+    }
+
+    let names = paths.keys_view()
+    let stats = paths.values_view()
+    let order: Vec<u64> = Vec.with_capacity(names.len())
+    for i in 0..names.len() { order.push(i) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering =>
+        if stats[a].total > stats[b].total {
+            .Less
+        } else if stats[a].total < stats[b].total {
+            .Greater
+        } else {
+            std.bytes.cmp(names[a], names[b])
+        }
+    }
+
+    let out = std.bytes.Bytes.new()
+    for rank in 0..std.num.min(order.len(), 5) {
+        let i = order[rank]
+        let s = stats[i]
+        out.push_bytes(names[i])
+        out.push_str(" count=")
+        out.push_u64(s.count)
+        out.push_str(" errors=")
+        out.push_u64(s.errors)
+        out.push_str(" total=")
+        out.push_u64(s.total)
+        out.push_str(" max=")
+        out.push_u64(s.max)
+        out.push_byte('\n')
+    }
+    out.push_str("lines=")
+    out.push_u64(lines)
+    out.push_str(" bad=")
+    out.push_u64(bad)
+    out.push_byte('\n')
+    std.bytes.Bytes.into_vec(move out)
+}

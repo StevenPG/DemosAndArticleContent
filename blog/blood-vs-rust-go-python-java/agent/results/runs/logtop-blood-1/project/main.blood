@@ -1,0 +1,36 @@
+namespace app
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            run()?
+        } catch {
+            std.sys.IoError { path, kind } => {
+                std.sys.Stdio.eprintln("logtop: i/o error on '$path': $kind")
+                1u8
+            },
+        }
+    }
+}
+
+/// Returns the exit status: 0, 3 for an unreadable file, or 64 for wrong usage.
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError } {
+    let args = std.os.args_bytes()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: logtop FILE")
+        return 64
+    }
+    // Bytes, not `str`: a file name need not be valid UTF-8.
+    let file = std.path.OsPath.from_bytes(args[0])
+    let data = try { std.sys.Fs.read_os(file)? } catch {
+        std.sys.IoError { kind, .. } => {
+            let name = file.display_safe()
+            std.sys.Stdio.eprintln("logtop: cannot read '$name': $kind")
+            return 3
+        },
+    }
+    let out = std.bytes.Bytes.new()
+    summarise(data, mut out)?
+    std.sys.Stdio.write_out(out.view_of())?
+    0
+}

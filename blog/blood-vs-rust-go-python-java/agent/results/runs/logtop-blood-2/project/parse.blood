@@ -1,0 +1,106 @@
+namespace app
+
+/// A half-open index range into a line.
+@derive(Copy)
+pub struct Span { from: u64, to: u64 }
+
+/// The fields of a valid line. `path` indexes into that line, so nothing is copied.
+@derive(Copy)
+pub struct Record { path: Span, status: u64, dur: u64 }
+
+fn is_key_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// The value of an all-digit field of `min` to `max` digits (`max` at most 18).
+fn digits(d: [u8], min: u64, max: u64) -> Option<u64> {
+    if d.len() < min || d.len() > max { return .None }
+    let n: u64 = 0
+    for i in 0..d.len() {
+        let b = d[i]
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Whether any two of the key ranges hold the same bytes. Sorts long lists, so a line with
+/// very many keys stays fast.
+fn has_duplicate(line: [u8], mut keys: Vec<Span>) -> bool {
+    let n = keys.len()
+    if n <= 16 {
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let a = keys[i]
+                let b = keys[j]
+                if std.bytes.cmp(line[a.from..a.to], line[b.from..b.to]) is .Equal { return true }
+            }
+        }
+        return false
+    }
+    keys.sort_by { (a: Span, b: Span) -> std.Ordering =>
+        std.bytes.cmp(line[a.from..a.to], line[b.from..b.to])
+    }
+    for i in 1..n {
+        let a = keys[i - 1]
+        let b = keys[i]
+        if std.bytes.cmp(line[a.from..a.to], line[b.from..b.to]) is .Equal { return true }
+    }
+    false
+}
+
+/// Parses one line (without its `\n`), or `.None` if it is bad. `keys` is scratch space that
+/// the caller reuses from line to line; its contents on entry are ignored.
+pub fn parse_line(line: [u8], mut keys: Vec<Span>) -> Option<Record> {
+    keys.clear()
+    let end = line.len()
+    let path: Option<Span> = .None
+    let status: Option<u64> = .None
+    let dur: Option<u64> = .None
+    let at: u64 = 0
+    while true {
+        let key_from = at
+        while at < end && is_key_byte(line[at]) { at = at + 1 }
+        if at == key_from || at == end || line[at] != '=' { return .None }
+        let key = Span { from: key_from, to: at }
+        keys.push(key)
+        at = at + 1
+
+        let value = Span { from: at, to: at }
+        if at < end && line[at] == '"' {
+            value.from = at + 1
+            value.to = std.bytes.find_byte(line, value.from, end, '"')
+            if value.to == end { return .None }
+            at = value.to + 1
+        } else {
+            while at < end && line[at] != ' ' {
+                if line[at] == '"' || line[at] == '=' { return .None }
+                at = at + 1
+            }
+            value.to = at
+        }
+
+        let name = line[key.from..key.to]
+        let text = line[value.from..value.to]
+        if std.bytes.cmp(name, b"path") is .Equal {
+            if text.len() == 0 { return .None }
+            path = .Some(value)
+        } else if std.bytes.cmp(name, b"status") is .Equal {
+            let .Some(n) = digits(text, 3, 3) else { return .None }
+            if n < 100 || n > 599 { return .None }
+            status = .Some(n)
+        } else if std.bytes.cmp(name, b"dur") is .Equal {
+            let .Some(n) = digits(text, 1, 18) else { return .None }
+            dur = .Some(n)
+        }
+
+        if at == end { break }
+        if line[at] != ' ' { return .None }
+        at = at + 1
+    }
+    if has_duplicate(line, mut keys) { return .None }
+    let .Some(p) = path else { return .None }
+    let .Some(s) = status else { return .None }
+    let .Some(d) = dur else { return .None }
+    .Some(Record { path: p, status: s, dur: d })
+}

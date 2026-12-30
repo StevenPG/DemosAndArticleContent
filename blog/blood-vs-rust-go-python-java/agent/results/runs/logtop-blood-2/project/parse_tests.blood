@@ -1,0 +1,82 @@
+namespace app
+
+fn good(line: [u8]) -> bool {
+    let keys: Vec<Span> = Vec.new()
+    parse_line(line, mut keys).is_some()
+}
+
+fn path_is(line: [u8], want: [u8]) -> bool {
+    let keys: Vec<Span> = Vec.new()
+    let .Some(r) = parse_line(line, mut keys) else { return false }
+    std.bytes.cmp(line[r.path.from..r.path.to], want) is .Equal
+}
+
+test "reads fields in any order and ignores extra keys" {
+    let keys: Vec<Span> = Vec.new()
+    let line = b"dur=42 user=bob status=503 path=/a"
+    let .Some(r) = parse_line(line, mut keys) else { assert false; return }
+    assert r.status == 503
+    assert r.dur == 42
+    assert path_is(line, b"/a")
+}
+
+test "quoted values may hold spaces and equals, and lose their quotes" {
+    assert path_is(b"path=\"/a b=c\" status=\"200\" dur=\"1\" q=\"\"", b"/a b=c")
+}
+
+test "keeps bytes that are not utf-8" {
+    assert path_is(b"path=/\xff\x80 status=200 dur=1", b"/\xff\x80")
+}
+
+test "rejects bad spacing" {
+    assert !good(b" path=/ status=200 dur=1")
+    assert !good(b"path=/ status=200 dur=1 ")
+    assert !good(b"path=/  status=200 dur=1")
+    assert !good(b"path=/\tstatus=200 dur=1")
+    assert !good(b"path=/ status=200 dur=1\r")
+}
+
+test "rejects bad keys and values" {
+    assert !good(b"path=/ status=200 dur=1 A=1")
+    assert !good(b"path=/ status=200 dur=1 =1")
+    assert !good(b"path=/ status=200 dur=1 flag")
+    assert !good(b"path=/ status=200 dur=1 x=a=b")
+    assert !good(b"path=/ status=200 dur=1 x=a\"")
+    assert !good(b"path=/ status=200 dur=1 x=\"a")
+    assert !good(b"path=/ status=200 dur=1 x=\"a\"b")
+    assert good(b"path=/ status=200 dur=1 x= y=")
+}
+
+test "requires path, status and dur" {
+    assert !good(b"status=200 dur=1")
+    assert !good(b"path=/ dur=1")
+    assert !good(b"path=/ status=200")
+    assert !good(b"path= status=200 dur=1")
+    assert !good(b"path=\"\" status=200 dur=1")
+}
+
+test "checks status range and dur length" {
+    assert good(b"path=/ status=100 dur=0")
+    assert good(b"path=/ status=599 dur=999999999999999999")
+    assert !good(b"path=/ status=099 dur=1")
+    assert !good(b"path=/ status=600 dur=1")
+    assert !good(b"path=/ status=0200 dur=1")
+    assert !good(b"path=/ status=200 dur=1000000000000000000")
+    assert !good(b"path=/ status=200 dur=-1")
+    assert !good(b"path=/ status=200 dur=")
+}
+
+test "rejects repeated keys, on short and long lines" {
+    assert !good(b"path=/ status=200 dur=1 path=/")
+    assert !good(b"path=/ status=200 dur=1 x=1 x=2")
+    let line = std.bytes.Bytes.new()
+    line.push_str("path=/ status=200 dur=1")
+    for i in 0..40u64 {
+        line.push_str(" k")
+        line.push_u64(i)
+        line.push_str("=v")
+    }
+    assert good(line.view_of())
+    line.push_str(" k7=v")
+    assert !good(line.view_of())
+}

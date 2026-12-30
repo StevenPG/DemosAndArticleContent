@@ -1,0 +1,9 @@
+Implement the program described in TASK.md in this project, in the language the project is already set up for.
+
+- ./build.sh builds it, ./test.sh runs its unit tests and ./run.sh runs it. Keep those three scripts working and do not change what they do.
+- Use only the language's standard library and the test framework already set up here. There is no internet access: do not try to download anything.
+- Work only inside this directory.
+- Write unit tests for the main behaviour as part of the project's normal test suite.
+- Hidden tests will run ./build.sh and then ./run.sh, and compare standard output, exit status and effects on disk with TASK.md. Read it closely.
+
+You are finished when ./build.sh and ./test.sh both succeed and you believe every rule in TASK.md is met.

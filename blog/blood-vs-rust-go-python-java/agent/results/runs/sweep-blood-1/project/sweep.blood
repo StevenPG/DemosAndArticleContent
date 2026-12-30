@@ -1,0 +1,154 @@
+/// Applies the policy to a directory. All access goes through the `Fs`, `Clock` and `Stdio`
+/// services, so tests can run it in memory at a fixed time.
+namespace app
+
+/// `DIR` or `DIR/retention.conf` does not exist.
+pub struct Missing { path: str }
+
+const NANOS_PER_SECOND: i64 = 1_000_000_000
+const SECONDS_PER_DAY: i64 = 86_400
+
+fn unix_seconds() -> i64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    let s = ns / NANOS_PER_SECOND
+    if ns % NANOS_PER_SECOND < 0 { s - 1 } else { s }
+}
+
+fn today() -> i64 needs { std.sys.Clock } {
+    let s = unix_seconds()
+    let d = s / SECONDS_PER_DAY
+    if s % SECONDS_PER_DAY < 0 { d - 1 } else { d }
+}
+
+fn read_conf(dir: str) -> Vec<u8> needs { std.sys.Fs } fails { Missing, std.sys.IoError } {
+    let shown = "$dir/retention.conf"
+    // An empty DIR must not turn into the file system root.
+    if dir.is_empty() { fail Missing { path: shown } }
+    let path = std.path.OsPath.from_str(dir).join_str("retention.conf")
+    try {
+        std.sys.Fs.read_os(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind == .NotFound || kind == .NotDir { fail Missing { path: shown.clone() } }
+            fail std.sys.IoError { kind, path: shown.clone() }
+        },
+    }
+}
+
+/// The names of the regular files directly inside `dir`, in ascending byte order.
+fn regular_files(dir: str) -> Vec<Vec<u8>> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let listing = std.sys.Fs.list_lossless(dir)?
+    let names: Vec<Vec<u8>> = Vec.new()
+    for entry in listing.entries {
+        if entry.kind == .File { names.push(std.bytes.of_str(entry.name)) }
+    }
+    // Names that are not UTF-8 come without a kind.
+    let root = std.path.OsPath.from_str(dir)
+    for raw in listing.invalid {
+        if std.sys.Fs.stat_os(root.join(raw))?.kind == .File { names.push(raw.clone()) }
+    }
+    names.sort_by { (a: Vec<u8>, b: Vec<u8>) -> Ordering => std.bytes.cmp(a, b) }
+    names
+}
+
+fn is_taken(path: std.path.OsPath) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    try {
+        let _ = std.sys.Fs.stat_os(path)?
+        true
+    } catch {
+        std.sys.IoError { kind, path: at } => {
+            if kind != .NotFound { fail std.sys.IoError { kind, path: at.clone() } }
+            false
+        },
+    }
+}
+
+/// Moves `dir/name` into `dir/archive/` under the first free of `name`, `name.1`, `name.2`, ...
+fn archive_file(dir: str, name: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let root = std.path.OsPath.from_str(dir)
+    let archive = root.join_str("archive")
+    std.sys.Fs.make_dir_all("$dir/archive")?
+    let target = archive.join(name)
+    let n: u64 = 0
+    while is_taken(target)? {
+        n += 1
+        let numbered = std.bytes.Bytes.new()
+        numbered.push_bytes(name)
+        numbered.push_byte('.')
+        numbered.push_u64(n)
+        target = archive.join(numbered.view_of())
+    }
+    std.sys.Fs.rename_os(root.join(name), target)?
+}
+
+/// Fails as a real run would when `dir/archive` exists but is not a directory.
+fn check_archive_dir(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let archive = std.path.OsPath.from_str(dir).join_str("archive")
+    if is_taken(archive)? && std.sys.Fs.stat_follow_os(archive)?.kind != .Dir {
+        fail std.sys.IoError { kind: .NotDir, path: "$dir/archive" }
+    }
+}
+
+fn append_log(dir: str, verb: str, name: [u8]) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let line = std.bytes.Bytes.new()
+    let now = unix_seconds()
+    line.push_i64(now)
+    line.push_byte(' ')
+    line.push_str(verb)
+    line.push_byte(' ')
+    line.push_bytes(name)
+    line.push_byte('\n')
+    let path = std.path.OsPath.from_str(dir).join_str("sweep.log")
+    let fd: std.os.Fd = std.sys.Fs.open_os(path, std.sys.OpenHow.Append)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line.view_of())?
+}
+
+fn report(verb: str, name: [u8]) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = std.bytes.Bytes.new()
+    line.push_str(verb)
+    line.push_byte(' ')
+    line.push_bytes(name)
+    line.push_byte('\n')
+    std.sys.Stdio.write_out(line.view_of())?
+}
+
+pub fn sweep(dir: str, dry_run: bool) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { BadRule, Missing, std.sys.IoError } {
+    let conf = read_conf(dir)?
+    let rules = parse_rules(conf)?
+    let now_day = today()
+    let archived: u64 = 0
+    let deleted: u64 = 0
+    let kept: u64 = 0
+    let ignored: u64 = 0
+    let names = regular_files(dir)?
+    for name in names {
+        if std.bytes.cmp(name, "retention.conf") == .Equal || std.bytes.cmp(name, "sweep.log") == .Equal {
+            continue
+        }
+        let .Some(found) = match_name(rules, name) else {
+            ignored += 1
+            continue
+        }
+        if now_day - found.day <= found.days {
+            kept += 1
+            continue
+        }
+        let verb = match found.action {
+            .Archive => {
+                if dry_run { check_archive_dir(dir)? } else { archive_file(dir, name)? }
+                archived += 1
+                "archive"
+            },
+            .Delete => {
+                if !dry_run { std.sys.Fs.remove_os(std.path.OsPath.from_str(dir).join(name))? }
+                deleted += 1
+                "delete"
+            },
+        }
+        report(verb, name)?
+        if !dry_run { append_log(dir, verb, name)? }
+    }
+    let summary = "archived=$archived deleted=$deleted kept=$kept ignored=$ignored\n"
+    std.sys.Stdio.write_out(summary)?
+}

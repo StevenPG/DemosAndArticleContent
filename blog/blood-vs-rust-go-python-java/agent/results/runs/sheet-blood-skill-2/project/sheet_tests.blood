@@ -1,0 +1,102 @@
+namespace app
+
+/// Output for `src`, or "line N" for a fatal error.
+fn sheet(src: str) -> str {
+    let input = std.bytes.of_str(src)
+    let out = std.bytes.Bytes.new()
+    let bad = evaluate(input, mut out)
+    if bad != 0 {
+        assert out.is_empty()
+        "line $bad"
+    } else {
+        try { out.to_str()? } catch { std.Malformed { .. } => "not utf-8" }
+    }
+}
+
+/// Result of a single expression in cell A1.
+fn one(expr: str) -> str {
+    sheet("A1 = $expr").replace("A1 = ", "").trim().clone()
+}
+
+test "arithmetic and precedence" {
+    assert one("1 + 2 * 3") == "7"
+    assert one("10 - 3 - 2") == "5"
+    assert one("100 / 10 / 5") == "2"
+    assert one("(1+2)*3") == "9"
+    assert one("-7 / 2") == "-3"
+    assert one("2 * -3") == "-6"
+    assert one("--3") == "3"
+    assert one("\t007\t") == "7"
+}
+
+test "functions" {
+    assert one("SUM(1, 2, 3)") == "6"
+    assert one("MIN (4, -2, 9)") == "-2"
+    assert one("MAX(4, SUM(5, 5), 9) + 1") == "11"
+    assert one("-SUM((1), 2)") == "-3"
+    assert sheet("SUM1 = 4\nA1 = SUM(SUM1)") == "A1 = 4\nSUM1 = 4\n"
+}
+
+test "parse errors" {
+    let bad = ["", "+1", "1 +", "1 2", "()", "(1", "1)", "SUM()", "SUM(1,)", "SUM", "sum(1)",
+        "AVG(1)", "(1, 2)", "1, 2", "A0", "A01", "AAAA1", "A1234567", "a1", "A 1", "1 = 1",
+        "9223372036854775808", "1\r"]
+    for e in bad {
+        assert one(e) == "#PARSE"
+    }
+}
+
+test "overflow and division" {
+    assert one("9223372036854775807") == "9223372036854775807"
+    assert one("9223372036854775807 + 1") == "#OVERFLOW"
+    assert one("-9223372036854775807 - 1") == "-9223372036854775808"
+    assert one("-(-9223372036854775807 - 1)") == "#OVERFLOW"
+    assert one("(-9223372036854775807 - 1) / -1") == "#OVERFLOW"
+    assert one("4611686018427387904 * 2") == "#OVERFLOW"
+    assert one("SUM(9223372036854775807, 1, -1)") == "#OVERFLOW"
+    assert one("SUM(9223372036854775807, 1, 1/0)") == "#OVERFLOW"
+    assert one("1/0") == "#DIV0"
+}
+
+test "first error wins, left to right" {
+    assert one("B1 + 1/0") == "#REF"
+    assert one("1/0 + B1") == "#DIV0"
+    assert one("MIN(1/0, B1)") == "#DIV0"
+    assert sheet("A1 = B1 + C1\nB1 = (\nC1 = 1/0") == "A1 = #PARSE\nB1 = #PARSE\nC1 = #DIV0\n"
+}
+
+test "cycles take priority" {
+    assert sheet("A1 = A1") == "A1 = #CYCLE\n"
+    assert sheet("A1 = 1/0 + B1\nB1 = C1\nC1 = B1") == "A1 = #CYCLE\nB1 = #CYCLE\nC1 = #CYCLE\n"
+    assert sheet("A1 = B1 +\nB1 = A1") == "A1 = #PARSE\nB1 = #PARSE\n"
+}
+
+test "order, redefinition, comments" {
+    assert sheet("AB1=1\n  # note = x\n\n \t\nB10 = 2\nB2 = 3\nZ1 = 4\nAA1 = 5\nA1 = 9\n A1\t= Z1") == "A1 = 4\nB2 = 3\nB10 = 2\nZ1 = 4\nAA1 = 5\nAB1 = 1\n"
+    assert sheet("ZZZ999999 = 1\nAZ1 = 2\nBA1 = 3\nZZ1 = 4\nAAA1 = 5") == "AZ1 = 2\nBA1 = 3\nZZ1 = 4\nAAA1 = 5\nZZZ999999 = 1\n"
+    assert sheet("") == ""
+}
+
+test "bad lines are fatal" {
+    assert sheet("A1 = 1\nhello\nB0 = 1") == "line 2"
+    assert sheet("\n\nA0 = 1") == "line 3"
+    assert sheet("= 1") == "line 1"
+    assert sheet("A1 B1 = 1") == "line 1"
+    assert sheet("a1 = 1") == "line 1"
+}
+
+test "long reference chain" {
+    let src = "A50000 = 1\n"
+    for i in 1..50000 {
+        src.push("A$i = A${i + 1} + 1\n")
+    }
+    assert sheet(src).starts_with("A1 = 50000\n")
+}
+
+test "deep parentheses" {
+    let e = "1"
+    for _ in 0..100 {
+        e = "(1 + $e)"
+    }
+    assert one(e) == "101"
+}

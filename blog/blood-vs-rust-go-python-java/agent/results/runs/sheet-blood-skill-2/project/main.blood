@@ -1,0 +1,16 @@
+/// `sheet`: evaluate the spreadsheet on standard input (see TASK.md).
+namespace app
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while std.sys.Stdio.read_in(mut input)? > 0 {}
+    let out = std.bytes.Bytes.new()
+    let bad = evaluate(input.view_of(), mut out)
+    if bad != 0 {
+        std.sys.Stdio.eprintln("error: invalid input on line $bad")
+        2
+    } else {
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    }
+}

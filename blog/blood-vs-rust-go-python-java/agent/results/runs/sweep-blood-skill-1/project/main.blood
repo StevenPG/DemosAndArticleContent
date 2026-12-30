@@ -1,0 +1,57 @@
+namespace app
+
+/// Runs the command line `args` at time `now` (Unix seconds) and returns the exit status.
+priv fn run_cli(args: [std.bytes.Bytes], now: u64) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let dry = args.len() == 2 && same_bytes(args[0].view_of(), std.bytes.of_str("--dry-run").view_of())
+    if args.len() != (if dry { 2 } else { 1 }) || has_prefix(args[args.len() - 1].view_of(), "--") {
+        std.sys.Stdio.eprintln("usage: sweep [--dry-run] DIR")
+        return 64
+    }
+    let dir = std.path.OsPath.from_bytes(args[args.len() - 1].view_of())
+    let out = std.bytes.Bytes.new()
+    let status: u8 = try {
+        sweep(dir, now, dry, mut out)?
+        0
+    } catch {
+        BadRule { line, reason } => {
+            std.sys.Stdio.eprintln("retention.conf:$line: $reason")
+            2
+        }
+        Missing { what } => {
+            std.sys.Stdio.eprintln("sweep: $what does not exist")
+            3
+        }
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("sweep: I/O error on $path: ${io_reason(kind)}")
+            1
+        }
+    }
+    // Actions already taken are reported even if a later one failed.
+    try {
+        std.sys.Stdio.write_out(out.view_of())?
+        status
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("sweep: cannot write to standard output")
+            1
+        }
+    }
+}
+
+priv fn io_reason(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "not found",
+        .Denied => "permission denied",
+        .Exists => "already exists",
+        .NotDir => "not a directory",
+        .IsDir => "is a directory",
+        _ => "operation failed",
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args_bytes()
+    let ns = std.time.wall_ns()
+    let now: u64 = if ns < 0 { 0 } else { ns.to_u64() / 1000000000 }
+    run_cli(args.view_of(), now)
+}
