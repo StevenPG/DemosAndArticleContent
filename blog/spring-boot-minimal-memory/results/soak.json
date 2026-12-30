@@ -1,0 +1,188 @@
+[
+ {
+  "name": "tuned",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 4.42,
+  "idle": {
+   "VmHWM": 230.62109375,
+   "VmRSS": 230.5390625,
+   "RssAnon": 148.13671875,
+   "RssFile": 82.40234375,
+   "Threads": 31,
+   "majflt": 1356,
+   "cg": 1,
+   "usage": 255.8203125,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 148.20703125,
+   "inactive_file": 88.88671875,
+   "file_charged": 105.05859375
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 182.777,
+   "p50_ms": 11.56,
+   "p99_ms": 23.894,
+   "requests": 1188443,
+   "rps": 1320.4922222222222,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 240.76953125,
+   "VmRSS": 237.421875,
+   "RssAnon": 160.69140625,
+   "RssFile": 76.73046875,
+   "Threads": 31,
+   "majflt": 1358,
+   "cg": 1,
+   "usage": 252.83984375,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 160.69140625,
+   "inactive_file": 61.4453125,
+   "file_charged": 89.0234375,
+   "t": 509.0
+  },
+  "majflt_load": 2,
+  "gc": {
+   "gc_count": 6100,
+   "gc_full": 1,
+   "gc_ms": 13990.0,
+   "gc_pct": 1.55
+  },
+  "java_oom": false,
+  "spring_started_s": 2.746,
+  "ok": true
+ },
+ {
+  "name": "tuned",
+  "limit": 208,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 3.75,
+  "idle": {
+   "VmHWM": 201.40234375,
+   "VmRSS": 197.79296875,
+   "RssAnon": 148.09375,
+   "RssFile": 49.69921875,
+   "Threads": 31,
+   "majflt": 2463,
+   "cg": 1,
+   "usage": 207.8359375,
+   "peak": 208.0,
+   "limit": 208.0,
+   "anon": 148.09375,
+   "inactive_file": 6.68359375,
+   "file_charged": 57.30859375
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 409.403,
+   "p50_ms": 11.803,
+   "p99_ms": 25.059,
+   "requests": 1158931,
+   "rps": 1287.701111111111,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 203.75,
+   "VmRSS": 202.0078125,
+   "RssAnon": 160.65625,
+   "RssFile": 41.3515625,
+   "Threads": 31,
+   "majflt": 7970,
+   "cg": 1,
+   "usage": 207.8359375,
+   "peak": 208.0,
+   "limit": 208.0,
+   "anon": 160.65625,
+   "inactive_file": 2.1875,
+   "file_charged": 44.390625,
+   "t": 751.2
+  },
+  "majflt_load": 5552,
+  "gc": {
+   "gc_count": 5948,
+   "gc_full": 1,
+   "gc_ms": 14022.7,
+   "gc_pct": 1.56
+  },
+  "java_oom": false,
+  "spring_started_s": 2.337,
+  "ok": true
+ },
+ {
+  "name": "tuned-jdbc",
+  "limit": 128,
+  "image": "small",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx28m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 2.39,
+  "idle": {
+   "VmHWM": 118.04296875,
+   "VmRSS": 116.40625,
+   "RssAnon": 74.08984375,
+   "RssFile": 42.31640625,
+   "Threads": 31,
+   "majflt": 870,
+   "cg": 1,
+   "usage": 127.78515625,
+   "peak": 128.0,
+   "limit": 128.0,
+   "anon": 74.08984375,
+   "inactive_file": 17.34765625,
+   "file_charged": 51.55078125
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 366.411,
+   "p50_ms": 9.719,
+   "p99_ms": 24.921,
+   "requests": 1372543,
+   "rps": 1525.0477777777778,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 124.71875,
+   "VmRSS": 123.02734375,
+   "RssAnon": 87.765625,
+   "RssFile": 35.26171875,
+   "Threads": 31,
+   "majflt": 1248,
+   "cg": 1,
+   "usage": 127.6484375,
+   "peak": 128.0,
+   "limit": 128.0,
+   "anon": 87.765625,
+   "inactive_file": 5.828125,
+   "file_charged": 36.95703125,
+   "t": 693.2
+  },
+  "majflt_load": 378,
+  "gc": {
+   "gc_count": 4631,
+   "gc_full": 1,
+   "gc_ms": 8214.0,
+   "gc_pct": 0.91
+  },
+  "java_oom": false,
+  "spring_started_s": 1.026,
+  "ok": true
+ }
+]

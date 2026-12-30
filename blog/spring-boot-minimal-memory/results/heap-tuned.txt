@@ -1,0 +1,84 @@
+1:
+DefNew     total 17216K, used 24K [0x00000000fc800000, 0x00000000fdaa0000, 0x00000000fdaa0000)
+ eden space 15360K,   0% used [0x00000000fc800000, 0x00000000fc8060f8, 0x00000000fd700000)
+ from space 1856K,   0% used [0x00000000fd700000, 0x00000000fd700000, 0x00000000fd8d0000)
+ to   space 1856K,   0% used [0x00000000fd8d0000, 0x00000000fd8d0000, 0x00000000fdaa0000)
+Tenured    total 38272K, used 31369K [0x00000000fdaa0000, 0x0000000100000000, 0x0000000100000000)
+ the  space 38272K,  81% used [0x00000000fdaa0000, 0x00000000ff942558, 0x0000000100000000)
+
+1:
+ num     #instances         #bytes  class name (module)
+-------------------------------------------------------
+   1:         91819       10082192  [B (java.base@25.0.5.1)
+   2:         20323        2385984  java.lang.Class (java.base@25.0.5.1)
+   3:         88616        2126784  java.lang.String (java.base@25.0.5.1)
+   4:          5711        1959232  [Ljdk.internal.vm.FillerElement; (java.base@25.0.5.1)
+   5:         26124        1494592  [Ljava.lang.Object; (java.base@25.0.5.1)
+   6:         54292        1303008  java.util.concurrent.ConcurrentHashMap$Node (java.base@25.0.5.1)
+   7:          9309         819136  [I (java.base@25.0.5.1)
+   8:         25427         813664  org.antlr.v4.runtime.atn.ATNConfig
+   9:         31849         764376  java.util.HashMap$Node (java.base@25.0.5.1)
+  10:          7609         669592  java.lang.reflect.Method (java.base@25.0.5.1)
+  11:          6757         644848  [Ljava.util.HashMap$Node; (java.base@25.0.5.1)
+  12:           519         596984  [Ljava.util.concurrent.ConcurrentHashMap$Node; (java.base@25.0.5.1)
+  13:           399         458872  [C (java.base@25.0.5.1)
+  14:          7141         399896  java.util.LinkedHashMap (java.base@25.0.5.1)
+  15:         16392         393408  java.util.ArrayList (java.base@25.0.5.1)
+  16:         12236         391552  java.util.LinkedHashMap$Entry (java.base@25.0.5.1)
+  17:          7718         308720  java.lang.invoke.MemberName (java.base@25.0.5.1)
+  18:         29542         236336  java.lang.Object (java.base@25.0.5.1)
+  19:           270         211192  [Lorg.antlr.v4.runtime.dfa.DFAState;
+  20:          6436         205952  org.antlr.v4.runtime.atn.BasicState
+
+1:
+Metaspace        used 85379K, committed 86528K, reserved 1114112K
+ class space     used 21484K, committed 21888K, reserved 1048576K
+
+Usage:
+  Non-class:     62.40 MB used.
+      Class:     20.98 MB used.
+       Both:     83.38 MB used.
+
+Virtual space:
+  Non-class space:       64.00 MB reserved,      63.12 MB ( 99%) committed,  1 nodes.
+      Class space:        1.00 GB reserved,      21.38 MB (  2%) committed,  1 nodes.
+             Both:        1.06 GB reserved,      84.50 MB (  8%) committed. 
+
+Chunk freelists:
+   Non-Class:  750.00 KB
+       Class:  10.66 MB
+        Both:  11.40 MB
+
+MaxMetaspaceSize: unlimited
+CompressedClassSpaceSize: 1.00 GB
+Initial GC threshold: 21.00 MB
+Current GC threshold: 140.88 MB
+CDS: on
+ - commit_granule_bytes: 65536.
+ - commit_granule_words: 8192.
+ - virtual_space_node_default_size: 8388608.
+ - enlarge_chunks_in_place: 1.
+UseCompressedClassPointers 1, UseCompactObjectHeaders 1
+Narrow klass pointer bits 22, Max shift 10
+Narrow klass base: 0x0000000800000000, Narrow klass shift: 10
+Encoding Range: [0x0000000800000000 - 0x0000000900000000), (4294967296 bytes)
+Klass Range:    [0x0000000800001000 - 0x0000000841000000), (1090514944 bytes)
+Klass ID Range:  [4 - 1064960) (1064956)
+Protection zone: [0x0000000800000000 - 0x0000000800001000), (4096 bytes)
+
+
+Internal statistics:
+
+num_allocs_failed_limit: 9.
+num_arena_births: 1234.
+num_arena_deaths: 316.
+num_vsnodes_births: 2.
+num_vsnodes_deaths: 0.
+num_space_committed: 1351.
+num_space_uncommitted: 0.
+num_chunks_returned_to_freelist: 342.
+num_chunks_taken_from_freelist: 4473.
+num_chunk_merges: 76.
+num_chunk_splits: 3215.
+num_chunks_enlarged: 2599.
+num_inconsistent_stats: 0.

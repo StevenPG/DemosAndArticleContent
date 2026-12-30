@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: flightops
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:db}:5432/${DB_NAME:flightops}
+    username: ${DB_USER:flightops}
+    password: ${DB_PASSWORD:flightops}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none        # the schema comes from db/init.sql
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus

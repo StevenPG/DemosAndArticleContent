@@ -1,0 +1,35 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'          // packaging and dependency versions only
+    id 'io.spring.dependency-management'
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+repositories { mavenCentral() }
+
+dependencies {
+    implementation 'org.apache.tomcat.embed:tomcat-embed-core'
+    implementation 'com.zaxxer:HikariCP'
+    implementation 'tools.jackson.core:jackson-databind'
+    implementation 'org.postgresql:postgresql'
+    runtimeOnly 'org.slf4j:slf4j-simple'
+}
+
+bootJar { enabled = false }
+
+// Same layout as Boot's extracted jar: app.jar next to lib/. Boot's own extractor
+// (-Djarmode=tools) needs spring-core inside the jar, and this application has no Spring.
+jar {
+    archiveFileName = 'app.jar'
+    archiveClassifier = ''
+    manifest {
+        attributes 'Main-Class': 'com.stevenpg.plain.PlainFlightOps',
+                'Class-Path': provider { configurations.runtimeClasspath.files.collect { "lib/${it.name}" }.join(' ') }
+    }
+}
+
+tasks.register('extracted', Sync) {
+    into layout.buildDirectory.dir('extracted')
+    from jar
+    into('lib') { from configurations.runtimeClasspath }
+}

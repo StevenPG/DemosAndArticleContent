@@ -1,0 +1,383 @@
+[
+ {
+  "name": "tuned",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 4.69,
+  "idle": {
+   "VmHWM": 230.6953125,
+   "VmRSS": 230.6875,
+   "RssAnon": 148.12890625,
+   "RssFile": 82.55859375,
+   "Threads": 31,
+   "majflt": 1357,
+   "cg": 1,
+   "usage": 255.828125,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 148.12890625,
+   "inactive_file": 88.60546875,
+   "file_charged": 105.0703125
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 314.617,
+   "p50_ms": 151.947,
+   "p99_ms": 212.78,
+   "requests": 78819,
+   "rps": 1313.65,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 240.4765625,
+   "VmRSS": 240.1640625,
+   "RssAnon": 163.66796875,
+   "RssFile": 76.49609375,
+   "Threads": 31,
+   "majflt": 1359,
+   "cg": 1,
+   "usage": 255.921875,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 163.65234375,
+   "inactive_file": 59.8515625,
+   "file_charged": 88.984375,
+   "t": 10.4
+  },
+  "majflt_load": 17,
+  "gc": {
+   "gc_count": 406,
+   "gc_full": 2,
+   "gc_ms": 1205.4,
+   "gc_pct": 1.98
+  },
+  "java_oom": false,
+  "spring_started_s": 2.87,
+  "ok": true,
+  "conns": 200,
+  "round": 0
+ },
+ {
+  "name": "tuned",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 4.31,
+  "idle": {
+   "VmHWM": 230.23046875,
+   "VmRSS": 230.140625,
+   "RssAnon": 147.50390625,
+   "RssFile": 82.63671875,
+   "Threads": 31,
+   "majflt": 1357,
+   "cg": 1,
+   "usage": 255.7890625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 147.50390625,
+   "inactive_file": 88.90625,
+   "file_charged": 105.65234375
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 329.597,
+   "p50_ms": 155.35,
+   "p99_ms": 207.674,
+   "requests": 77503,
+   "rps": 1291.7166666666667,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 240.28125,
+   "VmRSS": 239.91796875,
+   "RssAnon": 163.6875,
+   "RssFile": 76.23046875,
+   "Threads": 31,
+   "majflt": 1359,
+   "cg": 1,
+   "usage": 255.93359375,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 163.6875,
+   "inactive_file": 57.37890625,
+   "file_charged": 88.9453125,
+   "t": 10.4
+  },
+  "majflt_load": 24,
+  "gc": {
+   "gc_count": 399,
+   "gc_full": 2,
+   "gc_ms": 1204.7,
+   "gc_pct": 1.98
+  },
+  "java_oom": false,
+  "spring_started_s": 2.639,
+  "ok": true,
+  "conns": 200,
+  "round": 1
+ },
+ {
+  "name": "tuned",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1",
+   "SERVER_TOMCAT_THREADS_MAX": "10"
+  },
+  "startup_s": 4.21,
+  "idle": {
+   "VmHWM": 230.81640625,
+   "VmRSS": 230.65625,
+   "RssAnon": 147.8515625,
+   "RssFile": 82.8046875,
+   "Threads": 31,
+   "majflt": 1358,
+   "cg": 1,
+   "usage": 255.8203125,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 147.8515625,
+   "inactive_file": 88.6171875,
+   "file_charged": 105.34375
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 329.257,
+   "p50_ms": 152.943,
+   "p99_ms": 208.102,
+   "requests": 78275,
+   "rps": 1304.5833333333333,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 240.46875,
+   "VmRSS": 237.18359375,
+   "RssAnon": 160.30078125,
+   "RssFile": 76.8828125,
+   "Threads": 31,
+   "majflt": 1376,
+   "cg": 1,
+   "usage": 253.15625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 160.30078125,
+   "inactive_file": 59.23828125,
+   "file_charged": 89.35546875,
+   "t": 25.4
+  },
+  "majflt_load": 18,
+  "gc": {
+   "gc_count": 403,
+   "gc_full": 2,
+   "gc_ms": 1198.0,
+   "gc_pct": 1.95
+  },
+  "java_oom": false,
+  "spring_started_s": 2.574,
+  "ok": true,
+  "conns": 200,
+  "round": 2
+ },
+ {
+  "name": "tuned-200-threads",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1"
+  },
+  "startup_s": 4.36,
+  "idle": {
+   "VmHWM": 230.7265625,
+   "VmRSS": 230.7265625,
+   "RssAnon": 147.9140625,
+   "RssFile": 82.8125,
+   "Threads": 31,
+   "majflt": 1359,
+   "cg": 1,
+   "usage": 255.765625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 147.984375,
+   "inactive_file": 88.5546875,
+   "file_charged": 105.234375
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 4798.383,
+   "p50_ms": 161.896,
+   "p99_ms": 2337.725,
+   "requests": 22677,
+   "rps": 377.95,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 245.44921875,
+   "VmRSS": 245.44921875,
+   "RssAnon": 186.6484375,
+   "RssFile": 58.80078125,
+   "Threads": 222,
+   "majflt": 1798,
+   "cg": 1,
+   "usage": 255.99609375,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 186.6484375,
+   "inactive_file": 29.28125,
+   "file_charged": 61.44921875,
+   "t": 13.6
+  },
+  "majflt_load": 596,
+  "gc": {
+   "gc_count": 319,
+   "gc_full": 319,
+   "gc_ms": 37149.7,
+   "gc_pct": 60.77
+  },
+  "java_oom": false,
+  "spring_started_s": 2.712,
+  "ok": true,
+  "conns": 200,
+  "round": 0
+ },
+ {
+  "name": "tuned-200-threads",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1"
+  },
+  "startup_s": 4.46,
+  "idle": {
+   "VmHWM": 230.234375,
+   "VmRSS": 230.234375,
+   "RssAnon": 147.55078125,
+   "RssFile": 82.68359375,
+   "Threads": 31,
+   "majflt": 1357,
+   "cg": 1,
+   "usage": 255.75390625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 147.55078125,
+   "inactive_file": 88.87890625,
+   "file_charged": 105.56640625
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 4139.774,
+   "p50_ms": 164.19,
+   "p99_ms": 2322.853,
+   "requests": 22435,
+   "rps": 373.9166666666667,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 245.47265625,
+   "VmRSS": 245.046875,
+   "RssAnon": 187.07421875,
+   "RssFile": 57.97265625,
+   "Threads": 222,
+   "majflt": 1865,
+   "cg": 1,
+   "usage": 255.90625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 187.07421875,
+   "inactive_file": 28.78515625,
+   "file_charged": 60.94140625,
+   "t": 13.5
+  },
+  "majflt_load": 671,
+  "gc": {
+   "gc_count": 317,
+   "gc_full": 317,
+   "gc_ms": 37380.2,
+   "gc_pct": 61.24
+  },
+  "java_oom": false,
+  "spring_started_s": 2.753,
+  "ok": true,
+  "conns": 200,
+  "round": 1
+ },
+ {
+  "name": "tuned-200-threads",
+  "limit": 256,
+  "image": "aot-coh",
+  "flags": "-XX:+UseSerialGC -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:AOTCache=/app/app.aot -XX:+UnlockDiagnosticVMOptions -XX:ArchiveRelocationMode=0 -XX:TrimNativeHeapInterval=5000 -Xmx56m",
+  "env": {
+   "MALLOC_ARENA_MAX": "1"
+  },
+  "startup_s": 4.61,
+  "idle": {
+   "VmHWM": 230.71484375,
+   "VmRSS": 230.5625,
+   "RssAnon": 148.05078125,
+   "RssFile": 82.51171875,
+   "Threads": 31,
+   "majflt": 1356,
+   "cg": 1,
+   "usage": 255.875,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 148.05078125,
+   "inactive_file": 88.79296875,
+   "file_charged": 105.19921875
+  },
+  "load": {
+   "errors": 0,
+   "first_error": "",
+   "max_ms": 3911.584,
+   "p50_ms": 144.434,
+   "p99_ms": 2308.761,
+   "requests": 23205,
+   "rps": 386.75,
+   "warmup_errors": 0
+  },
+  "loaded": {
+   "VmHWM": 245.80859375,
+   "VmRSS": 245.4453125,
+   "RssAnon": 188.015625,
+   "RssFile": 57.4296875,
+   "Threads": 222,
+   "majflt": 1900,
+   "cg": 1,
+   "usage": 255.890625,
+   "peak": 256.0,
+   "limit": 256.0,
+   "anon": 188.015625,
+   "inactive_file": 28.6875,
+   "file_charged": 60.1875,
+   "t": 14.6
+  },
+  "majflt_load": 661,
+  "gc": {
+   "gc_count": 333,
+   "gc_full": 333,
+   "gc_ms": 37590.2,
+   "gc_pct": 60.76
+  },
+  "java_oom": false,
+  "spring_started_s": 2.866,
+  "ok": true,
+  "conns": 200,
+  "round": 2
+ }
+]

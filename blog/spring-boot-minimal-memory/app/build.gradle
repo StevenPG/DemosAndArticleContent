@@ -1,0 +1,52 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.2.1'
+    id 'io.spring.dependency-management' version '1.1.7'
+    // Only applied for the native image comparison row: ./gradlew -Pnative nativeCompile
+    id 'org.graalvm.buildtools.native' version '1.1.21' apply false
+}
+
+if (project.hasProperty('native')) {
+    apply plugin: 'org.graalvm.buildtools.native'
+}
+
+// -Pspringaot adds Spring's build-time generated bean definitions to the jar. They are
+// ignored unless the application runs with -Dspring.aot.enabled=true.
+if (project.hasProperty('springaot')) {
+    apply plugin: 'org.springframework.boot.aot'
+}
+
+group = 'com.stevenpg'
+version = '1.0.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // -Pslim builds the same application without actuator and Prometheus, so the
+    // cost of the observability stack can be measured as its own row.
+    if (!project.hasProperty('slim')) {
+        implementation 'org.springframework.boot:spring-boot-starter-actuator'
+        runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs << '-parameters'
+}
+
+bootJar {
+    archiveFileName = 'app.jar'
+}

@@ -1,0 +1,5 @@
+app/**/build
+app/build
+app/**/.gradle
+app/.gradle
+results
