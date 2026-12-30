@@ -22,7 +22,7 @@ This is [anomalyco/blood](https://github.com/anomalyco/blood), not jkindrix/bloo
 | Java | OpenJDK 21.0.13.1, Maven 3.9.11, JUnit 5.11.4 |
 | Python | CPython 3.13.18 |
 | Claude Code | 2.1.358, `--effort medium` |
-| Model | **[MODEL: to be filled in by StevenPG]** (masked as `MODEL` in the transcripts) |
+| Model | Claude Sonnet 5.6 |
 
 Machine: a shared cloud container with 4 vCPUs (Intel Xeon at 2.10 GHz) and 15 GB of RAM, Linux 6.18, Ubuntu 24.04.
 
