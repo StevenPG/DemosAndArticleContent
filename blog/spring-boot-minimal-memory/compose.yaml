@@ -1,0 +1,40 @@
+# The recommended configuration, ready to copy. Self-contained: builds the app, trains
+# the AOT cache and runs it against Postgres with a hard 256 MiB limit and no swap.
+#
+#   docker compose up --build -d
+#   curl localhost:8080/api/flights/1
+services:
+  app:
+    build:
+      context: .
+      target: aot-coh
+      args:
+        BUILD_IMAGE: ${BUILD_IMAGE:-eclipse-temurin:25.0.5.1_2-jdk-noble}
+        GRADLE_ARGS: ${GRADLE_ARGS:-}
+    mem_limit: 256m
+    memswap_limit: 256m
+    environment:
+      JAVA_TOOL_OPTIONS: >-
+        -Xmx56m
+        -XX:+UseSerialGC
+        -XX:+UseCompactObjectHeaders
+        -XX:TieredStopAtLevel=1
+        -XX:TrimNativeHeapInterval=5000
+        -XX:AOTCache=/app/app.aot
+      MALLOC_ARENA_MAX: "1"
+      SERVER_TOMCAT_THREADS_MAX: "10"
+    ports: ["8080:8080"]
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: flightops
+      POSTGRES_PASSWORD: flightops
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # -h: the init phase only listens on the socket, so TCP means the seed is done
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "flightops"]
+      interval: 2s
+      retries: 60

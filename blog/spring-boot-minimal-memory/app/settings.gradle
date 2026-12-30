@@ -1,0 +1,5 @@
+rootProject.name = 'flightops'
+
+// jdbc:  the same API with JdbcClient instead of JPA/Hibernate
+// plain: the same API with no Spring container, everything created with `new`
+include 'jdbc', 'plain'

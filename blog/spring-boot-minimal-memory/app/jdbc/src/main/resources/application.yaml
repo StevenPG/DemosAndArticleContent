@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: flightops
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:db}:5432/${DB_NAME:flightops}
+    username: ${DB_USER:flightops}
+    password: ${DB_PASSWORD:flightops}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus

@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot'
+    id 'io.spring.dependency-management'
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+repositories { mavenCentral() }
+
+// Controller, DTOs and main class are the JPA application's own files.
+sourceSets.main.java {
+    srcDir '../src/main/java'
+    include '**/FlightController.java', '**/FlightDto.java', '**/NewFlight.java', '**/FlightStatus.java',
+            '**/AircraftSummary.java', '**/FlightOpsApplication.java', '**/JdbcFlightService.java'
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    runtimeOnly 'org.postgresql:postgresql'
+    if (!project.hasProperty('slim')) {
+        implementation 'org.springframework.boot:spring-boot-starter-actuator'
+        runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.compilerArgs << '-parameters' }
+bootJar { archiveFileName = 'app.jar' }

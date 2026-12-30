@@ -1,0 +1,8 @@
+{
+ "baseline": 18852,
+ "spring-aot": 17974,
+ "no-actuator": 17434,
+ "manual-wiring": 16661,
+ "jdbc": 10981,
+ "no-spring": 4441
+}
