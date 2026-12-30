@@ -1,0 +1,9 @@
+== one waiting job, clean table
+->  Index Scan using job_run_at on job (actual time=0.014..0.015 rows=1.00 loops=1)
+  Buffers: shared hit=2
+== 50,000 finished jobs later, vacuumed, snapshot still held
+->  Index Scan using job_run_at on job (actual time=7.619..7.619 rows=1.00 loops=1)
+  Buffers: shared hit=611
+== snapshot released, vacuumed again
+->  Index Scan using job_run_at on job (actual time=0.030..0.030 rows=1.00 loops=1)
+  Buffers: shared hit=2
