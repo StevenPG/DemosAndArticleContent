@@ -1,0 +1,16 @@
+namespace app
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+    try {
+        let out = run_sheet(input.view_of())?
+        std.sys.Stdio.write_out(out.view_of())?
+        0u8
+    } catch {
+        BadLine { line } => {
+            std.sys.Stdio.eprintln("sheet: invalid input on line $line")
+            2u8
+        }
+        _ => ?
+    }
+}

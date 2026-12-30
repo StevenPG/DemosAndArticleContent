@@ -1,0 +1,203 @@
+namespace app
+
+/// A half-open byte range into the line that was parsed.
+@derive(Copy)
+pub struct Span { start: u64, end: u64 }
+
+/// The fields of a valid line. `path` indexes into the line: nothing is copied.
+@derive(Copy)
+pub struct Record { path: Span, status: u64, dur: u64 }
+
+@derive(Copy)
+pub struct Stats { count: u64 = 0, errors: u64 = 0, total: u64 = 0, max: u64 = 0 }
+
+fn is_key_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+/// The number spelled by `d`, which must be `min_len` to `max_len` decimal digits.
+/// `max_len` must be at most 19, so that the result cannot overflow.
+fn digits(d: [u8], min_len: u64, max_len: u64) -> Option<u64> {
+    if d.len() < min_len || d.len() > max_len {
+        return .None
+    }
+    let n: u64 = 0
+    for i in 0..d.len() {
+        let b = d[i]
+        if b < '0' || b > '9' {
+            return .None
+        }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Whether no two of `keys` name the same bytes of `line`. May reorder `keys`.
+fn keys_are_unique(line: [u8], mut keys: Vec<Span>) -> bool {
+    // Sorting keeps a line with very many keys from costing quadratic time.
+    keys.sort_by { (a: Span, b: Span) -> std.Ordering =>
+        std.bytes.cmp(line[a.start..a.end], line[b.start..b.end])
+    }
+    for i in 1..keys.len() {
+        let a = keys[i - 1]
+        let b = keys[i]
+        if std.bytes.cmp(line[a.start..a.end], line[b.start..b.end]) is .Equal {
+            return false
+        }
+    }
+    true
+}
+
+/// Parses one line, without its `\n`. Returns `.None` for a bad line.
+/// `keys` is scratch space, reused between calls to avoid allocating per line.
+pub fn parse_line(line: [u8], mut keys: Vec<Span>) -> Option<Record> {
+    keys.clear()
+    let len = line.len()
+    let path: Option<Span> = .None
+    let status: Option<u64> = .None
+    let dur: Option<u64> = .None
+    let at: u64 = 0
+    while true {
+        let key_start = at
+        while at < len && is_key_byte(line[at]) {
+            at += 1
+        }
+        if at == key_start || at == len || line[at] != '=' {
+            return .None
+        }
+        let key = Span { start: key_start, end: at }
+        keys.push(key)
+        at += 1
+
+        let value = Span { start: at, end: at }
+        if at < len && line[at] == '"' {
+            value.start = at + 1
+            value.end = std.bytes.find_byte(line, value.start, len, '"')
+            if value.end == len {
+                return .None
+            }
+            at = value.end + 1
+        } else {
+            while at < len && line[at] != ' ' && line[at] != '"' && line[at] != '=' {
+                at += 1
+            }
+            value.end = at
+        }
+
+        let name = line[key.start..key.end]
+        let bytes = line[value.start..value.end]
+        if std.bytes.cmp(name, b"path") is .Equal {
+            if bytes.len() == 0 {
+                return .None
+            }
+            path = .Some(value)
+        } else if std.bytes.cmp(name, b"status") is .Equal {
+            let .Some(n) = digits(bytes, 3, 3) else { return .None }
+            if n < 100 || n > 599 {
+                return .None
+            }
+            status = .Some(n)
+        } else if std.bytes.cmp(name, b"dur") is .Equal {
+            let .Some(n) = digits(bytes, 1, 18) else { return .None }
+            dur = .Some(n)
+        }
+
+        if at == len {
+            break
+        }
+        if line[at] != ' ' {
+            return .None
+        }
+        at += 1
+    }
+    if !keys_are_unique(line, mut keys) {
+        return .None
+    }
+    let .Some(p) = path else { return .None }
+    let .Some(s) = status else { return .None }
+    let .Some(d) = dur else { return .None }
+    .Some(Record { path: p, status: s, dur: d })
+}
+
+/// Larger total first, then path in ascending byte order.
+fn rank(a_total: u64, a_path: [u8], b_total: u64, b_path: [u8]) -> std.Ordering {
+    if a_total > b_total {
+        .Less
+    } else if a_total < b_total {
+        .Greater
+    } else {
+        std.bytes.cmp(a_path, b_path)
+    }
+}
+
+/// The whole report for the log held in `data`.
+pub fn summarise(data: [u8]) -> Vec<u8> needs { std.sys.Random } fails { std.sys.IoError } {
+    // Paths come from untrusted input, so the table is seeded against collisions.
+    let paths: std.SecureMap<Vec<u8>, Stats> = std.SecureMap.new()?
+    let keys: Vec<Span> = []
+    let lines: u64 = 0
+    let bad: u64 = 0
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.bytes.find_byte(data, at, data.len(), '\n')
+        let line = data[at..end]
+        at = end + 1
+        if line.len() == 0 {
+            continue
+        }
+        lines += 1
+        let .Some(record) = parse_line(line, mut keys) else {
+            bad += 1
+            continue
+        }
+        let path = line[record.path.start..record.path.end]
+        let index = match std.SecureMap.index_of_slice_opt(paths, path) {
+            .Some(i) => i,
+            .None => paths.put(path.to_vec(), Stats {}),
+        }
+        let stats = paths.values_view_mut()
+        stats[index].count += 1
+        if record.status >= 500 {
+            stats[index].errors += 1
+        }
+        stats[index].total += record.dur
+        stats[index].max = std.num.max(stats[index].max, record.dur)
+    }
+
+    let names = paths.keys_view()
+    let stats = paths.values_view()
+    let order: Vec<u64> = Vec.with_capacity(paths.len())
+    for i in 0..paths.len() {
+        order.push(i)
+    }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering =>
+        rank(stats[a].total, names[a], stats[b].total, names[b])
+    }
+
+    let out: Vec<u8> = []
+    for n in 0..std.num.min(order.len(), 5) {
+        let i = order[n]
+        let s = stats[i]
+        out.push_bytes(names[i])
+        out.push_bytes(std.bytes.of_str(" count=${s.count} errors=${s.errors} total=${s.total} max=${s.max}\n"))
+    }
+    out.push_bytes(std.bytes.of_str("lines=$lines bad=$bad\n"))
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError } {
+    let args = std.os.args_bytes()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: logtop FILE")
+        return 64
+    }
+    let file = std.path.OsPath.from_bytes(args[0].view_of())
+    let data = try { std.sys.Fs.read_os(file)? } catch {
+        e => {
+            std.sys.Stdio.eprintln("logtop: cannot read file: $e")
+            return 3
+        }
+    }
+    std.sys.Stdio.write_out(summarise(data)?)?
+    0
+}

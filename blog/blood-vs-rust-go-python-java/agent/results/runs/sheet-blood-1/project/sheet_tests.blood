@@ -1,0 +1,98 @@
+namespace app
+
+fn check_sheet(input: str, want: str) needs { std.test.Asserts } {
+    let got = try { process(std.bytes.of_str(input))? } catch {
+        BadLine { line } => std.bytes.of_str("bad line $line")
+    }
+    std.test.assert_eq(input, std.text.from_utf8_lossy(got), want)
+}
+
+fn check_expr(expr: str, want: str) needs { std.test.Asserts } {
+    check_sheet("A1 = $expr", "A1 = $want\n")
+}
+
+test "precedence, associativity and unary minus" {
+    check_expr("2 + 3 * 4", "14")
+    check_expr("10 - 4 - 3", "3")
+    check_expr("100 / 10 / 5", "2")
+    check_expr("(2 + 3) * -3", "-15")
+    check_expr("--3", "3")
+    check_expr("-7 / 2", "-3")
+    check_expr("007", "7")
+    check_expr("\t( 1 )\t", "1")
+}
+
+test "functions" {
+    check_expr("SUM(1, 2, 3)", "6")
+    check_expr("MIN (4, -2, 9)", "-2")
+    check_expr("MAX(4, SUM(5, 5), 9) * 2", "20")
+    check_expr("-SUM(7)", "-7")
+    check_sheet("SUM1 = 4\nA1 = SUM(SUM1, 1)", "A1 = 5\nSUM1 = 4\n")
+}
+
+test "parse errors" {
+    let bad: [str; 20] = [
+        "", "+1", "1 +", "(1", "1)", "()", "SUM()", "SUM(1,)", "SUM 1", "sum(1)",
+        "AVG(1)", "1, 2", "(1, 2)", "A01", "AAAA1", "A1000000", "A 1", "1 2", "1 = 1",
+        "9223372036854775808",
+    ]
+    for expr in bad { check_expr(expr, "#PARSE") }
+}
+
+test "overflow and division" {
+    check_expr("9223372036854775807", "9223372036854775807")
+    check_expr("-9223372036854775807 - 1", "-9223372036854775808")
+    check_expr("9223372036854775807 + 1", "#OVERFLOW")
+    check_expr("-(-9223372036854775807 - 1)", "#OVERFLOW")
+    check_expr("(-9223372036854775807 - 1) / -1", "#OVERFLOW")
+    check_expr("4611686018427387904 * 2", "#OVERFLOW")
+    check_expr("SUM(9223372036854775807, 1, -1)", "#OVERFLOW")
+    check_expr("1 / 0", "#DIV0")
+}
+
+test "first error wins, left to right" {
+    check_expr("1/0 + Z9", "#DIV0")
+    check_expr("Z9 + 1/0", "#REF")
+    check_expr("SUM(9223372036854775807, 1, 1/0)", "#OVERFLOW")
+    check_expr("MAX(1/0, Z9)", "#DIV0")
+}
+
+test "cycles take priority, errors propagate" {
+    check_sheet("A1 = A1", "A1 = #CYCLE\n")
+    check_sheet(
+        "A1 = 1/0 + B1\nB1 = C1\nC1 = B1\nD1 = Z9 + A1",
+        "A1 = #CYCLE\nB1 = #CYCLE\nC1 = #CYCLE\nD1 = #CYCLE\n",
+    )
+    check_sheet("A1 = B1 +\nB1 = A1", "A1 = #PARSE\nB1 = #PARSE\n")
+    check_sheet("A1 = B1\nB1 = 1/0", "A1 = #DIV0\nB1 = #DIV0\n")
+}
+
+test "ordering, comments and redefinition" {
+    check_sheet(
+        "# c\n\n \t\nAB1=1\n  B10 = 2\nB2 =3\nZ1= 4\nAA1 = 5\nA1 = 1\nA1 = B2",
+        "A1 = 3\nB2 = 3\nB10 = 2\nZ1 = 4\nAA1 = 5\nAB1 = 1\n",
+    )
+    check_sheet("ZZZ999999 = 1", "ZZZ999999 = 1\n")
+    check_sheet("", "")
+}
+
+test "fatal lines" {
+    check_sheet("A1 = 1\nhello", "bad line 2")
+    check_sheet("\n# x\nA0 = 1", "bad line 3")
+    check_sheet("a1 = 1", "bad line 1")
+    check_sheet("A1 1 = 2", "bad line 1")
+    check_sheet("= 2", "bad line 1")
+}
+
+test "long chains and deep nesting" {
+    let input = std.bytes.Bytes.new()
+    for i in 1..50000u64 {
+        input.push_str("A$i = A${i + 1} + 1\n")
+    }
+    input.push_str("A50000 = ")
+    for _ in 0..100 { input.push_str("(") }
+    input.push_str("1")
+    for _ in 0..100 { input.push_str(")") }
+    let got = try { process(input.view_of())? } catch { BadLine { .. } => Vec.new<u8>() }
+    assert std.text.from_utf8_lossy(got).starts_with("A1 = 50000\nA2 = 49999\n")
+}

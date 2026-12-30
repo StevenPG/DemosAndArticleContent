@@ -1,0 +1,33 @@
+namespace app
+
+/// Runs the command and returns the exit status.
+fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    let dry = args.len() > 0 && args[0] == "--dry-run"
+    let first: u64 = if dry { 1 } else { 0 }
+    if args.len() != first + 1 || args[first].starts_with("--") {
+        std.sys.Stdio.eprintln("usage: run.sh [--dry-run] DIR")
+        return 64
+    }
+    try {
+        sweep(args[first], dry)?
+        0u8
+    } catch {
+        BadRule { line, reason } => {
+            std.sys.Stdio.eprintln("retention.conf:$line: $reason")
+            2u8
+        },
+        Missing { path } => {
+            std.sys.Stdio.eprintln("sweep: $path: not found")
+            3u8
+        },
+        std.sys.IoError { path, kind } => {
+            let why = std.sys.IoKind.message(kind)
+            std.sys.Stdio.eprintln("sweep: $path: $why")
+            1u8
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { run(std.os.args()) }
+}

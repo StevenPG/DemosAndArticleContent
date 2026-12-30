@@ -1,0 +1,384 @@
+namespace app
+
+/// Row numbers have at most 6 digits, so `column * ROW_SPAN + row` is a unique,
+/// correctly ordered cell key: shorter columns first, then alphabetical, then row.
+const ROW_SPAN: u64 = 1000000
+
+/// Index used by a reference to a cell that is not defined.
+const UNDEFINED: u64 = 18446744073709551615
+
+/// Postfix instructions, also used as operator stack entries while compiling.
+@derive(Copy, Eq)
+pub enum Kind {
+    Lit
+    Ref
+    Neg
+    Add
+    Sub
+    Mul
+    Div
+    Min
+    Max
+    Paren
+    Call
+}
+
+@derive(Copy)
+pub struct Op {
+    kind: Kind
+    lit: i64 = 0
+    cell: u64 = 0
+}
+
+/// An open operator on the compile stack. `join` and `args` are used by `Call`.
+@derive(Copy)
+pub struct Pending {
+    kind: Kind
+    join: Kind = .Add
+    args: u64 = 0
+}
+
+@derive(Copy, Eq)
+pub enum Cell {
+    Value { v: i64 }
+    Parse
+    Cycle
+    Ref
+    Div0
+    Overflow
+}
+
+/// The source span of one definition's expression.
+@derive(Copy)
+pub struct Def {
+    key: u64
+    start: u64
+    end: u64
+}
+
+fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' }
+
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+fn skip_blanks(s: [u8], from: u64, end: u64) -> u64 {
+    let i = from
+    while i < end && is_blank(s[i]) { i += 1 }
+    i
+}
+
+fn letters_end(s: [u8], from: u64, end: u64) -> u64 {
+    let i = from
+    while i < end && is_upper(s[i]) { i += 1 }
+    i
+}
+
+fn digits_end(s: [u8], from: u64, end: u64) -> u64 {
+    let i = from
+    while i < end && is_digit(s[i]) { i += 1 }
+    i
+}
+
+/// The key of the cell name made of letters `[from, mid)` and digits `[mid, to)`.
+fn cell_key(s: [u8], from: u64, mid: u64, to: u64) -> Option<u64> {
+    let letters = mid - from
+    let digits = to - mid
+    if letters < 1 || letters > 3 || digits < 1 || digits > 6 || s[mid] == '0' {
+        return .None
+    }
+    let col: u64 = 0
+    for i in from..mid { col = col * 26 + (s[i] - 'A').to_u64() + 1 }
+    let row: u64 = 0
+    for i in mid..to { row = row * 10 + (s[i] - '0').to_u64() }
+    .Some(col * ROW_SPAN + row)
+}
+
+fn literal(s: [u8], from: u64, to: u64) -> Option<i64> {
+    let n: i64 = 0
+    for i in from..to {
+        let d = (s[i] - '0').to_i64()
+        if n > (9223372036854775807 - d) / 10 { return .None }
+        n = n * 10 + d
+    }
+    .Some(n)
+}
+
+fn function_named(s: [u8], from: u64, to: u64) -> Option<Kind> {
+    if to - from != 3 { return .None }
+    let a = s[from]
+    let b = s[from + 1]
+    let c = s[from + 2]
+    if a == 'S' && b == 'U' && c == 'M' { return .Some(.Add) }
+    if a == 'M' && b == 'I' && c == 'N' { return .Some(.Min) }
+    if a == 'M' && b == 'A' && c == 'X' { return .Some(.Max) }
+    .None
+}
+
+/// Binding strength of a stacked operator; 0 marks an open bracket.
+fn precedence(k: Kind) -> u64 {
+    match k {
+        Kind.Neg => 3,
+        Kind.Mul | Kind.Div => 2,
+        Kind.Add | Kind.Sub => 1,
+        _ => 0,
+    }
+}
+
+/// Move stacked operators binding at least as tightly as `level` to the output.
+fn unwind(mut stack: Vec<Pending>, mut code: Vec<Op>, level: u64) {
+    while stack.len() > 0 && precedence(stack[stack.len() - 1].kind) >= level {
+        let top = stack[stack.len() - 1]
+        let _ = stack.pop() ?? top
+        code.push(Op { kind: top.kind })
+    }
+}
+
+/// Append the postfix form of the expression in `s[start..end]` to `code`.
+/// Returns false if it is not valid; `code` then holds a partial program.
+/// Iterative, so nesting depth is not limited by the call stack.
+fn compile(s: [u8], start: u64, end: u64, index: Map<u64, u64>, mut code: Vec<Op>, mut stack: Vec<Pending>) -> bool {
+    stack.clear()
+    let want_operand = true
+    let i = skip_blanks(s, start, end)
+    while i < end {
+        let c = s[i]
+        if want_operand {
+            if is_digit(c) {
+                let to = digits_end(s, i, end)
+                let .Some(n) = literal(s, i, to) else { return false }
+                code.push(Op { kind: .Lit, lit: n })
+                want_operand = false
+                i = to
+            } else if is_upper(c) {
+                let mid = letters_end(s, i, end)
+                let to = digits_end(s, mid, end)
+                if to > mid {
+                    let .Some(key) = cell_key(s, i, mid, to) else { return false }
+                    code.push(Op { kind: .Ref, cell: index.lookup(key) ?? UNDEFINED })
+                    want_operand = false
+                    i = to
+                } else {
+                    let .Some(join) = function_named(s, i, mid) else { return false }
+                    let open = skip_blanks(s, mid, end)
+                    if open >= end || s[open] != '(' { return false }
+                    stack.push(Pending { kind: .Call, join: join })
+                    i = open + 1
+                }
+            } else if c == '(' {
+                stack.push(Pending { kind: .Paren })
+                i += 1
+            } else if c == '-' {
+                stack.push(Pending { kind: .Neg })
+                i += 1
+            } else {
+                return false
+            }
+        } else {
+            if c == '+' || c == '-' || c == '*' || c == '/' {
+                let kind: Kind = if c == '+' { .Add } else if c == '-' { .Sub } else if c == '*' { .Mul } else { .Div }
+                unwind(mut stack, mut code, precedence(kind))
+                stack.push(Pending { kind: kind })
+                want_operand = true
+            } else if c == ')' || c == ',' {
+                unwind(mut stack, mut code, 1)
+                if stack.len() == 0 { return false }
+                let top = stack[stack.len() - 1]
+                if c == ',' && top.kind != .Call { return false }
+                // Join each argument to the total as soon as it is complete, so
+                // that SUM overflows before later arguments are evaluated.
+                if top.kind == .Call && top.args > 0 { code.push(Op { kind: top.join }) }
+                let _ = stack.pop() ?? top
+                if c == ',' {
+                    stack.push(Pending { kind: .Call, join: top.join, args: top.args + 1 })
+                    want_operand = true
+                }
+            } else {
+                return false
+            }
+            i += 1
+        }
+        i = skip_blanks(s, i, end)
+    }
+    if want_operand { return false }
+    unwind(mut stack, mut code, 1)
+    stack.len() == 0
+}
+
+fn apply(kind: Kind, a: i64, b: i64) -> Cell {
+    try {
+        let v: i64 = match kind {
+            Kind.Add => std.i64.checked_add(a, b)?,
+            Kind.Sub => std.i64.checked_sub(a, b)?,
+            Kind.Mul => std.i64.checked_mul(a, b)?,
+            Kind.Div => std.i64.checked_div(a, b)?,
+            Kind.Min => if a < b { a } else { b },
+            _ => if a > b { a } else { b },
+        }
+        Cell.Value { v: v }
+    } catch {
+        std.Overflow { .. } => Cell.Overflow,
+        std.DivByZero { .. } => Cell.Div0,
+    }
+}
+
+/// Run `code[from..to]`, stopping at the first error. Every referenced cell
+/// must already have its result in `results`.
+fn execute(code: Vec<Op>, from: u64, to: u64, results: Vec<Cell>, mut values: Vec<i64>) -> Cell {
+    values.clear()
+    for pc in from..to {
+        let op = code[pc]
+        let next: Cell = match op.kind {
+            Kind.Lit => Cell.Value { v: op.lit },
+            Kind.Ref => if op.cell == UNDEFINED { Cell.Ref } else { results[op.cell] },
+            Kind.Neg => apply(.Sub, 0, values.pop() ?? 0),
+            _ => {
+                let b = values.pop() ?? 0
+                let a = values.pop() ?? 0
+                apply(op.kind, a, b)
+            },
+        }
+        if next is .Value { v } {
+            values.push(v)
+        } else {
+            return next
+        }
+    }
+    Cell.Value { v: values.pop() ?? 0 }
+}
+
+/// Parse the definition on the non-blank, non-comment line `s[from..end]`.
+fn definition(s: [u8], from: u64, end: u64) -> Option<Def> {
+    let mid = letters_end(s, from, end)
+    let to = digits_end(s, mid, end)
+    let .Some(key) = cell_key(s, from, mid, to) else { return .None }
+    let eq = skip_blanks(s, to, end)
+    if eq >= end || s[eq] != '=' { return .None }
+    .Some(Def { key: key, start: eq + 1, end: end })
+}
+
+fn push_name(mut out: std.bytes.Bytes, key: u64) {
+    let col = key / ROW_SPAN
+    if col > 702 { out.push_byte('A' + ((col - 703) / 676).to_u8()) }
+    if col > 26 { out.push_byte('A' + (((col - 27) / 26) % 26).to_u8()) }
+    out.push_byte('A' + ((col - 1) % 26).to_u8())
+    out.push_u64(key % ROW_SPAN)
+}
+
+fn push_result(mut out: std.bytes.Bytes, cell: Cell) {
+    match cell {
+        Cell.Value { v } => out.push_i64(v),
+        Cell.Parse => out.push_str("#PARSE"),
+        Cell.Cycle => out.push_str("#CYCLE"),
+        Cell.Ref => out.push_str("#REF"),
+        Cell.Div0 => out.push_str("#DIV0"),
+        Cell.Overflow => out.push_str("#OVERFLOW"),
+    }
+}
+
+/// Evaluate the sheet in `s`, appending the report to `out`. Fails with the
+/// 1-based number of the first malformed line, leaving `out` untouched.
+pub fn evaluate(s: [u8], mut out: std.bytes.Bytes) fails { std.Malformed } {
+    let index: Map<u64, u64> = Map.new()
+    let defs: Vec<Def> = []
+    let line: u64 = 0
+    let pos: u64 = 0
+    while pos < s.len() {
+        line += 1
+        let end = pos
+        while end < s.len() && s[end] != '\n' { end += 1 }
+        let from = skip_blanks(s, pos, end)
+        pos = end + 1
+        if from == end || s[from] == '#' { continue }
+        let .Some(def) = definition(s, from, end) else { fail std.Malformed { at: line } }
+        if index.lookup(def.key) is .Some(at) {
+            defs[at] = def
+        } else {
+            index.insert(def.key, defs.len())
+            defs.push(def)
+        }
+    }
+
+    let count = defs.len()
+    let results: Vec<Cell> = Vec.filled(count, Cell.Cycle)
+    let code: Vec<Op> = []
+    let starts: Vec<u64> = []
+    let ends: Vec<u64> = []
+    let stack: Vec<Pending> = []
+    // waiting[i]: references of cell i that are not yet evaluated.
+    let waiting: Vec<u64> = Vec.filled(count, 0)
+    // Cells using cell d form a linked list: head[d], then link[..].
+    let head: Vec<u64> = Vec.filled(count, UNDEFINED)
+    let link: Vec<u64> = []
+    let user: Vec<u64> = []
+    let ready: Vec<u64> = []
+    for i in 0..count {
+        let start = code.len()
+        let valid = compile(s, defs[i].start, defs[i].end, index, mut code, mut stack)
+        starts.push(start)
+        ends.push(code.len())
+        if !valid {
+            results[i] = Cell.Parse
+            ready.push(i)
+            continue
+        }
+        for pc in start..code.len() {
+            let op = code[pc]
+            if op.kind == .Ref && op.cell != UNDEFINED {
+                waiting[i] += 1
+                link.push(head[op.cell])
+                user.push(i)
+                head[op.cell] = link.len() - 1
+            }
+        }
+        if waiting[i] == 0 { ready.push(i) }
+    }
+
+    // Topological order: cells that never become ready can reach a cycle.
+    let values: Vec<i64> = []
+    let next: u64 = 0
+    while next < ready.len() {
+        let i = ready[next]
+        next += 1
+        if results[i] != Cell.Parse {
+            results[i] = execute(code, starts[i], ends[i], results, mut values)
+        }
+        let edge = head[i]
+        while edge != UNDEFINED {
+            let u = user[edge]
+            waiting[u] -= 1
+            if waiting[u] == 0 { ready.push(u) }
+            edge = link[edge]
+        }
+    }
+
+    let keys: Vec<u64> = Vec.with_capacity(count)
+    for i in 0..count { keys.push(defs[i].key) }
+    keys.sort()
+    for k in 0..count {
+        let key = keys[k]
+        push_name(mut out, key)
+        out.push_str(" = ")
+        push_result(mut out, results[index.lookup(key) ?? 0])
+        out.push_byte('\n')
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    try {
+        let input = std.sys.Stdio.read_all_bytes(std.u64.MAX)?
+        let out = std.bytes.Bytes.new()
+        evaluate(input.view_of(), mut out)?
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    } catch {
+        std.Malformed { at } => {
+            std.sys.Stdio.eprintln("error: invalid definition on line $at")
+            2
+        },
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: input/output failure")
+            1
+        },
+    }
+}

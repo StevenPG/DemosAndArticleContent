@@ -1,0 +1,200 @@
+/// Reading a sheet, ordering cells by their references, and evaluating them.
+namespace app
+
+@derive(Copy, Eq, Show)
+pub enum Value {
+    Int { v: i64 },
+    Parse,
+    Cycle,
+    Ref,
+    Div0,
+    Overflow,
+}
+
+/// A definition line: `src[start..end]` is its expression.
+@derive(Copy)
+struct Def { key: u64, line: u64, start: u64, end: u64 }
+
+/// A compiled cell: its instructions are `ops[first..last]`.
+@derive(Copy)
+struct Cell { first: u64, last: u64, parsed: bool }
+
+const MISSING: u64 = std.u64.MAX
+
+/// Collect definitions from `src`. Returns the number of the first bad line, or 0.
+fn read_defs(src: [u8], mut defs: Vec<Def>) -> u64 {
+    let n = src.len()
+    loop (at: u64 = 0, line: u64 = 1) {
+        if at >= n {
+            break 0
+        }
+        let end = std.bytes.find_byte(src, at, n, '\n')
+        let first = skip_blanks(src, at)
+        if first < end && src[first] != '#' {
+            let eq = std.bytes.find_byte(src, first, end, '=')
+            if eq >= end {
+                break line
+            }
+            let stop = eq
+            while stop > first && is_blank(src[stop - 1]) {
+                stop -= 1
+            }
+            let .Some(key) = cell_key(src[first..stop]) else { break line }
+            defs.push(Def { key, line, start: eq + 1, end })
+        }
+        continue(end + 1, line + 1)
+    }
+}
+
+/// Apply a binary instruction, or report why it has no result.
+fn apply(op: Op, a: i64, b: i64) -> Value {
+    try {
+        let v: i64 = match op {
+            .Add => std.i64.checked_add(a, b)?,
+            .Sub => std.i64.checked_sub(a, b)?,
+            .Mul => std.i64.checked_mul(a, b)?,
+            .Div => std.i64.checked_div(a, b)?,
+            .Min => std.num.min(a, b),
+            .Max => std.num.max(a, b),
+            _ => a,
+        }
+        Value.Int { v }
+    } catch {
+        std.DivByZero {} => Value.Div0,
+        std.Overflow {} => Value.Overflow,
+    }
+}
+
+/// Run one cell. `refs[i]` is the cell index named by `ops[i]`; every one has its value already.
+fn run_cell(cell: Cell, ops: Vec<Op>, refs: Vec<u64>, values: Vec<Value>, mut stack: Vec<i64>) -> Value {
+    stack.clear()
+    for i in cell.first..cell.last {
+        let op = ops[i]
+        let result: Value = match op {
+            .Num { v } => Value.Int { v },
+            .Ref { .. } => if refs[i] == MISSING { Value.Ref } else { values[refs[i]] },
+            .Neg => apply(.Sub, 0, stack.pop() ?? 0),
+            _ => {
+                let b = stack.pop() ?? 0
+                let a = stack.pop() ?? 0
+                apply(op, a, b)
+            },
+        }
+        if result is .Int { v } {
+            stack.push(v)
+        } else {
+            return result
+        }
+    }
+    Value.Int { v: stack.pop() ?? 0 }
+}
+
+/// Evaluate compiled cells in dependency order. A cell that is never ready can reach a cycle.
+fn solve(cells: Vec<Cell>, ops: Vec<Op>, refs: Vec<u64>) -> Vec<Value> {
+    let count = cells.len()
+    let waiting: Vec<u64> = Vec.filled(count, 0)
+    // Dependents of cell d, as a linked list through `next`, starting at `head[d]`.
+    let head: Vec<u64> = Vec.filled(count, MISSING)
+    let next: Vec<u64> = []
+    let user: Vec<u64> = []
+    for c in 0..count {
+        for i in cells[c].first..cells[c].last {
+            let d = refs[i]
+            if d != MISSING {
+                waiting[c] += 1
+                user.push(c)
+                next.push(head[d])
+                head[d] = user.len() - 1
+            }
+        }
+    }
+
+    let values: Vec<Value> = Vec.filled(count, Value.Cycle)
+    let ready: Vec<u64> = []
+    for c in 0..count {
+        if waiting[c] == 0 {
+            ready.push(c)
+        }
+    }
+    let stack: Vec<i64> = []
+    let done: u64 = 0
+    while done < ready.len() {
+        let c = ready[done]
+        done += 1
+        values[c] = if cells[c].parsed {
+            run_cell(cells[c], ops, refs, values, mut stack)
+        } else {
+            Value.Parse
+        }
+        let edge = head[c]
+        while edge != MISSING {
+            let u = user[edge]
+            waiting[u] -= 1
+            if waiting[u] == 0 {
+                ready.push(u)
+            }
+            edge = next[edge]
+        }
+    }
+    values
+}
+
+fn push_value(value: Value, mut out: std.bytes.Bytes) {
+    match value {
+        .Int { v } => out.push_i64(v),
+        .Parse => out.push_str("#PARSE"),
+        .Cycle => out.push_str("#CYCLE"),
+        .Ref => out.push_str("#REF"),
+        .Div0 => out.push_str("#DIV0"),
+        .Overflow => out.push_str("#OVERFLOW"),
+    }
+}
+
+/// Evaluate the sheet in `src` into `out`. Returns 0, or the number of the first bad line, in
+/// which case nothing is written.
+pub fn evaluate(src: [u8], mut out: std.bytes.Bytes) -> u64 {
+    let defs: Vec<Def> = []
+    let bad = read_defs(src, mut defs)
+    if bad != 0 {
+        return bad
+    }
+    // Output order, with repeated definitions adjacent and the last one last.
+    defs.sort_by { a, b =>
+        match a.key.cmp(b.key) {
+            .Equal => a.line.cmp(b.line),
+            o => o,
+        }
+    }
+
+    let keys: Vec<u64> = []
+    let cells: Vec<Cell> = []
+    let ops: Vec<Op> = []
+    for i in 0..defs.len() {
+        let def = defs[i]
+        if i + 1 < defs.len() && defs[i + 1].key == def.key {
+            // Redefined later.
+        } else {
+            let first = ops.len()
+            let parsed = compile(src[def.start..def.end], mut ops)
+            if !parsed {
+                ops.truncate(first)
+            }
+            keys.push(def.key)
+            cells.push(Cell { first, last: ops.len(), parsed })
+        }
+    }
+
+    let refs: Vec<u64> = Vec.with_capacity(ops.len())
+    for i in 0..ops.len() {
+        refs.push(if ops[i] is .Ref { key } { keys.binary_search(key) ?? MISSING } else { MISSING })
+    }
+
+    let values = solve(cells, ops, refs)
+    for c in 0..keys.len() {
+        push_name(keys[c], mut out)
+        out.push_str(" = ")
+        push_value(values[c], mut out)
+        out.push_byte('\n')
+    }
+    0
+}

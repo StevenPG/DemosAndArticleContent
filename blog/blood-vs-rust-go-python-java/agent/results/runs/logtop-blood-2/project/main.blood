@@ -1,0 +1,25 @@
+namespace app
+
+/// Exit status: 0 on success, 3 if the file cannot be read, 64 on wrong usage.
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        // Raw bytes, so a file name that is not valid UTF-8 still opens.
+        let args = std.os.args_bytes()
+        if args.len() != 1 {
+            std.sys.Stdio.eprintln("usage: logtop FILE")
+            return 64
+        }
+        let file = std.path.OsPath.from_bytes(args[0].view_of())
+        // Only a failed read is status 3; a later failure, such as a full disk on output, is not.
+        let log = try {
+            std.sys.Fs.read_os(file)?
+        } catch {
+            e => {
+                std.sys.Stdio.eprintln("logtop: $e")
+                return 3
+            },
+        }
+        std.sys.Stdio.write_out(summarise(log)?)?
+        0
+    }
+}

@@ -1,0 +1,130 @@
+/// Pure parts of the retention policy: rules, dated names and calendar arithmetic.
+namespace app
+
+@derive(Copy, Eq, Show)
+pub enum Action { Archive, Delete }
+
+pub struct Rule { suffix: Vec<u8>, days: i64, action: Action }
+
+/// The first invalid line of `retention.conf`.
+pub struct BadRule { line: u64, reason: str }
+
+const MAX_DAYS: i64 = 36500
+
+/// The space-separated, non-empty fields of `line`.
+fn fields(line: [u8]) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = Vec.new()
+    let start: u64 = 0
+    for i in 0..=line.len() {
+        if i == line.len() || line[i] == ' ' {
+            if i > start { out.push(line[start..i].to_vec()) }
+            start = i + 1
+        }
+    }
+    out
+}
+
+fn is_blank(line: [u8]) -> bool {
+    for i in 0..line.len() {
+        if line[i] != ' ' && line[i] != '\t' { return false }
+    }
+    true
+}
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// The value of a non-empty run of decimal digits, saturating above `MAX_DAYS`.
+fn number(text: [u8]) -> Option<i64> {
+    if text.len() == 0 { return .None }
+    let n: i64 = 0
+    for i in 0..text.len() {
+        if !is_digit(text[i]) { return .None }
+        if n <= MAX_DAYS { n = n * 10 + (text[i] - '0').to_i64() }
+    }
+    .Some(n)
+}
+
+fn parse_rule(text: [u8], line: u64) -> Rule fails { BadRule } {
+    let parts = fields(text)
+    if parts.len() != 3 { fail BadRule { line, reason: "expected SUFFIX DAYS ACTION" } }
+    if parts[0].len() < 2 || parts[0][0] != '.' {
+        fail BadRule { line, reason: "SUFFIX must be '.' followed by at least one character" }
+    }
+    let days = number(parts[1]) ?? -1
+    if days < 0 || days > MAX_DAYS {
+        fail BadRule { line, reason: "DAYS must be a whole number from 0 to 36500" }
+    }
+    let action = if std.bytes.cmp(parts[2], "archive") == .Equal {
+        Action.Archive
+    } else if std.bytes.cmp(parts[2], "delete") == .Equal {
+        Action.Delete
+    } else {
+        fail BadRule { line, reason: "ACTION must be 'archive' or 'delete'" }
+    }
+    Rule { suffix: parts[0].clone(), days, action }
+}
+
+pub fn parse_rules(conf: [u8]) -> Vec<Rule> fails { BadRule } {
+    let rules: Vec<Rule> = Vec.new()
+    let start: u64 = 0
+    let line: u64 = 0
+    while start < conf.len() {
+        let newline = std.bytes.find_byte(conf, start, conf.len(), '\n')
+        let end = newline
+        if end > start && conf[end - 1] == '\r' { end = end - 1 }
+        line += 1
+        let text = conf[start..end]
+        if !is_blank(text) && text[0] != '#' { rules.push(parse_rule(text, line)?) }
+        start = newline + 1
+    }
+    rules
+}
+
+fn is_leap(y: i64) -> bool { y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) }
+
+fn month_length(y: i64, m: i64) -> i64 {
+    if m == 2 {
+        if is_leap(y) { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+/// Days from 1970-01-01 to a valid proleptic Gregorian date with `y >= 0`.
+pub fn day_number(y: i64, m: i64, d: i64) -> i64 {
+    // Count in years that start in March, shifted by one 400-year cycle to stay non-negative.
+    let year = if m <= 2 { y + 399 } else { y + 400 }
+    let month = if m <= 2 { m + 9 } else { m - 3 }
+    let day_of_year = (153 * month + 2) / 5 + d - 1
+    year * 365 + year / 4 - year / 100 + year / 400 + day_of_year - 865565
+}
+
+/// The day number of a `-YYYY-MM-DD` tail (11 bytes), if it names a real date.
+fn parse_date(t: [u8]) -> Option<i64> {
+    if t.len() != 11 || t[0] != '-' || t[5] != '-' || t[8] != '-' { return .None }
+    let .Some(y) = number(t[1..5]) else { return .None }
+    let .Some(m) = number(t[6..8]) else { return .None }
+    let .Some(d) = number(t[9..11]) else { return .None }
+    if m < 1 || m > 12 || d < 1 || d > month_length(y, m) { return .None }
+    .Some(day_number(y, m, d))
+}
+
+/// The action and age limit that apply to a dated file.
+@derive(Copy)
+pub struct Match { day: i64, days: i64, action: Action }
+
+/// The first rule under which `name` reads `STEM-YYYY-MM-DD` + suffix.
+pub fn match_name(rules: [Rule], name: [u8]) -> Option<Match> {
+    for i in 0..rules.len() {
+        let suffix_len = rules[i].suffix.len()
+        // At least one byte of STEM and the 11 bytes of the date come first.
+        if name.len() < suffix_len + 12 || !std.bytes.ends_with(name, rules[i].suffix) { continue }
+        let date_end = name.len() - suffix_len
+        if parse_date(name[date_end - 11..date_end]) is .Some(day) {
+            return .Some(Match { day, days: rules[i].days, action: rules[i].action })
+        }
+    }
+    .None
+}

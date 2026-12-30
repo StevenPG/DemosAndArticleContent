@@ -1,0 +1,239 @@
+namespace app
+
+/// Postfix instruction. SUM/MIN/MAX are folded into binary steps emitted after
+/// each argument past the first, which keeps left-to-right error order.
+@derive(Copy)
+pub enum Op {
+    Num { v: i64 },
+    Ref { key: u64 },
+    Neg,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Min,
+    Max,
+}
+
+/// Entry on the operator stack. `seen` marks a call that already has an argument.
+@derive(Copy)
+enum Pending {
+    Paren,
+    Call { op: Op, seen: bool },
+    Prefix { op: Op, prec: u8 },
+}
+
+@derive(Copy)
+pub struct BadExpr {}
+
+pub const ROW_SPAN: u64 = 1000000
+
+pub fn is_blank(b: u8) -> bool {
+    b == ' ' || b == '\t'
+}
+
+fn is_digit(b: u8) -> bool {
+    b >= '0' && b <= '9'
+}
+
+fn is_upper(b: u8) -> bool {
+    b >= 'A' && b <= 'Z'
+}
+
+fn skip_blanks(s: [u8], from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_blank(s[at]) {
+        at += 1
+    }
+    at
+}
+
+/// Reads `[A-Z]*[0-9]*` at `at` and returns the end of the letters and of the digits.
+fn scan_word(s: [u8], at: u64) -> (u64, u64) {
+    let mid = at
+    while mid < s.len() && is_upper(s[mid]) {
+        mid += 1
+    }
+    let end = mid
+    while end < s.len() && is_digit(s[end]) {
+        end += 1
+    }
+    (mid, end)
+}
+
+/// Key of the cell name made of letters `s[at..mid]` and digits `s[mid..end]`.
+/// Keys order by column (shorter first, then alphabetical) and then by row.
+fn word_key(s: [u8], at: u64, mid: u64, end: u64) -> Option<u64> {
+    let letters = mid - at
+    let digits = end - mid
+    if letters < 1 || letters > 3 || digits < 1 || digits > 6 || s[mid] == '0' {
+        return .None
+    }
+    let col: u64 = 0
+    for i in at..mid {
+        col = col * 26 + (s[i] - 'A').to_u64() + 1
+    }
+    let row: u64 = 0
+    for i in mid..end {
+        row = row * 10 + (s[i] - '0').to_u64()
+    }
+    .Some(col * ROW_SPAN + row)
+}
+
+/// Key of `s` if the whole of it is a cell name.
+pub fn name_key(s: [u8]) -> Option<u64> {
+    let (mid, end) = scan_word(s, 0)
+    if end != s.len() {
+        return .None
+    }
+    word_key(s, 0, mid, end)
+}
+
+pub fn push_name(mut out: std.bytes.Bytes, key: u64) {
+    let col = key / ROW_SPAN
+    let letters: [u8; 3] = [0, 0, 0]
+    let n: u64 = 0
+    while col > 0 {
+        letters[n] = 'A' + ((col - 1) % 26).to_u8()
+        col = (col - 1) / 26
+        n += 1
+    }
+    while n > 0 {
+        n -= 1
+        out.push_byte(letters[n])
+    }
+    out.push_u64(key % ROW_SPAN)
+}
+
+/// Compiles an expression, appending its postfix form to `code`.
+/// Iterative, so nesting depth is not limited by the call stack.
+/// On failure `code` may hold a partial result that the caller must discard.
+pub fn compile(s: [u8], mut code: Vec<Op>) fails { BadExpr } {
+    let stack = Vec.new<Pending>()
+    let want_operand = true
+    let at = skip_blanks(s, 0)
+    while at < s.len() {
+        let c = s[at]
+        if want_operand {
+            if is_digit(c) {
+                let v: i64 = 0
+                while at < s.len() && is_digit(s[at]) {
+                    let d = (s[at] - '0').to_u64().to_i64()
+                    if v > (std.i64.MAX - d) / 10 {
+                        fail BadExpr {}
+                    }
+                    v = v * 10 + d
+                    at += 1
+                }
+                code.push(Op.Num { v })
+                want_operand = false
+            } else if is_upper(c) {
+                let (mid, end) = scan_word(s, at)
+                if mid == end {
+                    let op = function_op(s[at..mid])?
+                    at = skip_blanks(s, mid)
+                    if at >= s.len() || s[at] != '(' {
+                        fail BadExpr {}
+                    }
+                    stack.push(Pending.Call { op, seen: false })
+                    at += 1
+                } else {
+                    let .Some(key) = word_key(s, at, mid, end) else { fail BadExpr {} }
+                    code.push(Op.Ref { key })
+                    want_operand = false
+                    at = end
+                }
+            } else if c == '(' {
+                stack.push(Pending.Paren)
+                at += 1
+            } else if c == '-' {
+                stack.push(Pending.Prefix { op: Op.Neg, prec: 3 })
+                at += 1
+            } else {
+                fail BadExpr {}
+            }
+        } else {
+            if c == ',' {
+                unwind(mut stack, mut code, 0)
+                let .Ok(top) = try stack.pop() else { fail BadExpr {} }
+                let .Call { op, seen } = top else { fail BadExpr {} }
+                if seen {
+                    code.push(op)
+                }
+                stack.push(Pending.Call { op, seen: true })
+                want_operand = true
+            } else if c == ')' {
+                unwind(mut stack, mut code, 0)
+                let .Ok(top) = try stack.pop() else { fail BadExpr {} }
+                match top {
+                    .Call { op, seen } => {
+                        if seen {
+                            code.push(op)
+                        }
+                    }
+                    _ => {}
+                }
+            } else {
+                let (op, prec) = binary_op(c)?
+                unwind(mut stack, mut code, prec)
+                stack.push(Pending.Prefix { op, prec })
+                want_operand = true
+            }
+            at += 1
+        }
+        at = skip_blanks(s, at)
+    }
+    if want_operand {
+        fail BadExpr {}
+    }
+    unwind(mut stack, mut code, 0)
+    if !stack.is_empty() {
+        fail BadExpr {}
+    }
+}
+
+/// Emits stacked operators that bind at least as tightly as `prec`,
+/// stopping at an open parenthesis or call.
+fn unwind(mut stack: Vec<Pending>, mut code: Vec<Op>, prec: u8) {
+    while !stack.is_empty() {
+        match stack[stack.len() - 1] {
+            .Prefix { op, prec: top } => {
+                if top < prec {
+                    break
+                }
+                code.push(op)
+            }
+            _ => break,
+        }
+        stack.truncate(stack.len() - 1)
+    }
+}
+
+fn binary_op(c: u8) -> (Op, u8) fails { BadExpr } {
+    if c == '+' {
+        (Op.Add, 1)
+    } else if c == '-' {
+        (Op.Sub, 1)
+    } else if c == '*' {
+        (Op.Mul, 2)
+    } else if c == '/' {
+        (Op.Div, 2)
+    } else {
+        fail BadExpr {}
+    }
+}
+
+fn function_op(name: [u8]) -> Op fails { BadExpr } {
+    if name.len() != 3 {
+        fail BadExpr {}
+    }
+    if name[0] == 'S' && name[1] == 'U' && name[2] == 'M' {
+        Op.Add
+    } else if name[0] == 'M' && name[1] == 'I' && name[2] == 'N' {
+        Op.Min
+    } else if name[0] == 'M' && name[1] == 'A' && name[2] == 'X' {
+        Op.Max
+    } else {
+        fail BadExpr {}
+    }
+}

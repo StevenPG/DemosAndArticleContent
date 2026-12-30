@@ -1,0 +1,86 @@
+namespace app
+
+/// The path, status and duration of a line, or "bad".
+fn parsed(line: [u8]) -> str {
+    let keys: Vec<Span> = []
+    let .Some(r) = parse_line(line, mut keys) else { return "bad" }
+    let path = std.text.from_utf8_lossy(line[r.path.start..r.path.end])
+    "$path ${r.status} ${r.dur}"
+}
+
+fn report(log: [u8]) -> str needs { std.sys.Random } fails { std.sys.IoError } {
+    std.text.from_utf8_lossy(summarise(log)?)
+}
+
+test "parses required keys in any order and ignores others" {
+    assert parsed(b"path=/a status=200 dur=15") == "/a 200 15"
+    assert parsed(b"dur=007 user= x_1=\"\" status=599 path=/b") == "/b 599 7"
+}
+
+test "quoted values keep spaces and equals signs without the quotes" {
+    assert parsed(b"path=\"/a b=c\" status=\"100\" dur=\"1\"") == "/a b=c 100 1"
+}
+
+test "path range points into the line" {
+    let keys: Vec<Span> = []
+    let r = parse_line(b"status=200 path=/xy dur=1", mut keys)
+    assert r.is_some()
+    if r is .Some(v) {
+        assert v.path.start == 16
+        assert v.path.end == 19
+    }
+}
+
+test "rejects bad separators and syntax" {
+    assert parsed(b" path=/a status=200 dur=1") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 ") == "bad"
+    assert parsed(b"path=/a  status=200 dur=1") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 x") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 =v") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 Key=v") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 k=a=b") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 k=a\"b") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 k=\"open") == "bad"
+    assert parsed(b"path=/a status=200 dur=1 k=\"v\"x=1") == "bad"
+}
+
+test "rejects duplicate keys" {
+    assert parsed(b"path=/a status=200 dur=1 dur=1") == "bad"
+    assert parsed(b"z=1 path=/a status=200 dur=1 z=2") == "bad"
+}
+
+test "rejects missing or invalid required values" {
+    assert parsed(b"status=200 dur=1") == "bad"
+    assert parsed(b"path=/a dur=1") == "bad"
+    assert parsed(b"path=/a status=200") == "bad"
+    assert parsed(b"path= status=200 dur=1") == "bad"
+    assert parsed(b"path=\"\" status=200 dur=1") == "bad"
+    assert parsed(b"path=/a status=099 dur=1") == "bad"
+    assert parsed(b"path=/a status=600 dur=1") == "bad"
+    assert parsed(b"path=/a status=0200 dur=1") == "bad"
+    assert parsed(b"path=/a status=200 dur=") == "bad"
+    assert parsed(b"path=/a status=200 dur=-1") == "bad"
+    assert parsed(b"path=/a status=200 dur=1\r") == "bad"
+    assert parsed(b"path=/a status=200 dur=1000000000000000000") == "bad"
+    assert parsed(b"path=/a status=200 dur=999999999999999999") == "/a 200 999999999999999999"
+}
+
+test "report totals, counts errors and skips empty lines" {
+    provide { std.sys.Host } {
+        let log = b"path=/a status=500 dur=3\n\nnope\npath=/a status=499 dur=9"
+        assert report(log)? == "/a count=2 errors=1 total=12 max=9\nlines=3 bad=1\n"
+    }
+}
+
+test "report keeps the top five, ties in byte order" {
+    provide { std.sys.Host } {
+        let log = b"path=f status=200 dur=1\npath=b status=200 dur=2\npath=ab status=200 dur=2\npath=a status=200 dur=2\npath=z status=200 dur=9\npath=e status=200 dur=1\n"
+        assert report(log)? == "z count=1 errors=0 total=9 max=9\na count=1 errors=0 total=2 max=2\nab count=1 errors=0 total=2 max=2\nb count=1 errors=0 total=2 max=2\ne count=1 errors=0 total=1 max=1\nlines=6 bad=0\n"
+    }
+}
+
+test "report of an empty log" {
+    provide { std.sys.Host } {
+        assert report(b"")? == "lines=0 bad=0\n"
+    }
+}

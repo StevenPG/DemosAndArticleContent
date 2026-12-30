@@ -1,0 +1,181 @@
+namespace app
+
+/// One line of `retention.conf`.
+struct Rule {
+    suffix: Vec<u8>
+    days: u64
+    archive: bool
+}
+
+/// The first invalid line of `retention.conf` (1-based).
+struct BadRule {
+    line: u64
+    reason: str
+}
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn has_prefix(a: [u8], prefix: str) -> bool {
+    let p = std.bytes.of_str(prefix)
+    a.len() >= p.len() && same_bytes(a[0..p.len()], p.view_of())
+}
+
+/// Splits `text` at every `sep`, keeping empty pieces.
+priv fn split_bytes(text: [u8], sep: u8) -> Vec<Vec<u8>> {
+    let pieces: Vec<Vec<u8>> = []
+    let piece: Vec<u8> = []
+    for i in 0..text.len() {
+        if text[i] == sep {
+            pieces.push(std.mem.take(mut piece))
+        } else {
+            piece.push(text[i])
+        }
+    }
+    pieces.push(piece)
+    pieces
+}
+
+/// `DAYS`: decimal digits only, 0 to 36500.
+priv fn parse_days(field: [u8]) -> Option<u64> {
+    if field.is_empty() {
+        return .None
+    }
+    let days: u64 = 0
+    for i in 0..field.len() {
+        let c = field[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        days = days * 10 + (c - '0').to_u64()
+        if days > 36500 {
+            return .None
+        }
+    }
+    .Some(days)
+}
+
+fn parse_rules(text: [u8]) -> Vec<Rule> fails { BadRule } {
+    let rules: Vec<Rule> = []
+    let lines = split_bytes(text, '\n')
+    for n in 0..lines.len() {
+        let raw = lines[n].view_of()
+        if raw.len() > 0 && raw[0] == '#' {
+            continue
+        }
+        let fields: Vec<Vec<u8>> = []
+        let blank = true
+        for piece in split_bytes(raw, ' ') {
+            if !piece.is_empty() {
+                fields.push(piece.clone())
+                for i in 0..piece.len() {
+                    if piece[i] != '\t' {
+                        blank = false
+                    }
+                }
+            }
+        }
+        if blank {
+            continue
+        }
+        let line = n + 1
+        if fields.len() != 3 {
+            fail BadRule { line, reason: "expected SUFFIX DAYS ACTION" }
+        }
+        if fields[0].len() < 2 || fields[0][0] != '.' {
+            fail BadRule { line, reason: "SUFFIX must be '.' followed by at least one character" }
+        }
+        let .Some(days) = parse_days(fields[1].view_of()) else {
+            fail BadRule { line, reason: "DAYS must be a whole number from 0 to 36500" }
+        }
+        let archive = same_bytes(fields[2].view_of(), std.bytes.of_str("archive").view_of())
+        if !archive && !same_bytes(fields[2].view_of(), std.bytes.of_str("delete").view_of()) {
+            fail BadRule { line, reason: "ACTION must be archive or delete" }
+        }
+        rules.push(Rule { suffix: fields[0].clone(), days, archive })
+    }
+    rules
+}
+
+/// The number in `text[from..to]`, or `.None` if any byte is not a digit.
+priv fn digits(text: [u8], from: u64, to: u64) -> Option<u64> {
+    let value: u64 = 0
+    for i in from..to {
+        let c = text[i]
+        if c < '0' || c > '9' {
+            return .None
+        }
+        value = value * 10 + (c - '0').to_u64()
+    }
+    .Some(value)
+}
+
+priv fn month_length(year: u64, month: u64) -> u64 {
+    if month == 2 {
+        if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+/// Days from 1970-01-01 to a valid proleptic Gregorian date with a year of 0 to 9999.
+priv fn epoch_day(year: u64, month: u64, day: u64) -> i64 {
+    // Count in years starting on 1 March, shifted by 400 years so nothing is negative.
+    let y = year + 400 - (if month <= 2 { 1 } else { 0 })
+    let m = if month <= 2 { month + 9 } else { month - 3 }
+    let n = y * 365 + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + day - 1
+    // 865565 is this count for 1970-01-01.
+    n.to_i64() - 865565
+}
+
+/// The epoch day of `YYYY-MM-DD` at `name[at..at + 10]`, if it is a real date.
+priv fn parse_date_at(name: [u8], at: u64) -> Option<i64> {
+    if name[at + 4] != '-' || name[at + 7] != '-' {
+        return .None
+    }
+    let .Some(year) = digits(name, at, at + 4) else { return .None }
+    let .Some(month) = digits(name, at + 5, at + 7) else { return .None }
+    let .Some(day) = digits(name, at + 8, at + 10) else { return .None }
+    if month < 1 || month > 12 || day < 1 || day > month_length(year, month) {
+        return .None
+    }
+    .Some(epoch_day(year, month, day))
+}
+
+/// A dated file's matching rule.
+@derive(Copy)
+struct Match {
+    day: i64
+    days: u64
+    archive: bool
+}
+
+/// The first rule for which `name` is `STEM-YYYY-MM-DD` followed by exactly its suffix.
+fn match_rule(rules: [Rule], name: [u8]) -> Option<Match> {
+    for i in 0..rules.len() {
+        let size = rules[i].suffix.len()
+        // At least one STEM byte, '-' and the ten byte date.
+        if name.len() < size + 12 {
+            continue
+        }
+        let end = name.len() - size
+        if name[end - 11] != '-' || !same_bytes(name[end..name.len()], rules[i].suffix.view_of()) {
+            continue
+        }
+        if parse_date_at(name, end - 10) is .Some(day) {
+            return .Some(Match { day, days: rules[i].days, archive: rules[i].archive })
+        }
+    }
+    .None
+}

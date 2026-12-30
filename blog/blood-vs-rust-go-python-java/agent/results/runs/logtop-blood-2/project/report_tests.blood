@@ -1,0 +1,30 @@
+namespace app
+
+fn reports(log: [u8], want: [u8]) -> bool needs { std.sys.Random } {
+    let got = summarise(log) ?? Vec.new()
+    std.bytes.cmp(got, want) is .Equal
+}
+
+test "totals each path and skips empty lines" {
+    provide { std.sys.Host } {
+        assert reports(
+            b"path=/a status=200 dur=5\n\npath=/a status=500 dur=7\nnope\npath=/b status=499 dur=20",
+            b"/b count=1 errors=0 total=20 max=20\n/a count=2 errors=1 total=12 max=7\nlines=4 bad=1\n",
+        )
+    }
+}
+
+test "keeps five paths, ties in byte order" {
+    provide { std.sys.Host } {
+        assert reports(
+            b"path=f status=200 dur=1\npath=\xff status=200 dur=1\npath=b status=200 dur=1\npath=ab status=200 dur=1\npath=a status=200 dur=1\npath=B status=200 dur=1\n",
+            b"B count=1 errors=0 total=1 max=1\na count=1 errors=0 total=1 max=1\nab count=1 errors=0 total=1 max=1\nb count=1 errors=0 total=1 max=1\nf count=1 errors=0 total=1 max=1\nlines=6 bad=0\n",
+        )
+    }
+}
+
+test "an empty log has only the summary" {
+    provide { std.sys.Host } {
+        assert reports(b"", b"lines=0 bad=0\n")
+    }
+}

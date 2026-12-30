@@ -1,0 +1,276 @@
+namespace app
+
+// Retention logic. It reaches the file system, clock and streams only through
+// services, so tests run it against an in-memory disk and a fixed clock.
+
+pub struct BadRule { line: u64, reason: str }
+
+/// `DIR` or `DIR/retention.conf` does not exist.
+pub struct Missing { path: str }
+
+@derive(Copy, Eq)
+pub enum Action { Archive, Delete }
+
+pub struct Rule { suffix: Vec<u8>, days: i64, action: Action }
+
+pub struct Tally { archived: u64 = 0, deleted: u64 = 0, kept: u64 = 0, ignored: u64 = 0 }
+
+fn split_bytes(data: [u8], sep: u8) -> Vec<Vec<u8>> {
+    let parts: Vec<Vec<u8>> = []
+    let start: u64 = 0
+    for i in 0..data.len() {
+        if data[i] == sep {
+            parts.push(data[start..i].to_vec())
+            start = i + 1
+        }
+    }
+    parts.push(data[start..data.len()].to_vec())
+    parts
+}
+
+fn is_blank(line: [u8]) -> bool {
+    for b in line {
+        if b != ' ' && b != '\t' && b != '\r' { return false }
+    }
+    true
+}
+
+fn parse_days(text: [u8], line: u64) -> i64 fails { BadRule } {
+    let days: i64 = 0
+    for b in text {
+        if b < '0' || b > '9' { fail BadRule { line, reason: "DAYS must be decimal digits" } }
+        days = days * 10 + (b - '0').to_i64()
+        if days > 36500 { fail BadRule { line, reason: "DAYS must be at most 36500" } }
+    }
+    days
+}
+
+pub fn parse_rules(data: [u8]) -> Vec<Rule> fails { BadRule } {
+    let rules: Vec<Rule> = []
+    let number: u64 = 0
+    for text in split_bytes(data, '\n') {
+        number = number + 1
+        if is_blank(text) || text[0] == '#' { continue }
+        let fields: Vec<Vec<u8>> = []
+        for field in split_bytes(text, ' ') {
+            if !field.is_empty() { fields.push(field.clone()) }
+        }
+        if fields.len() != 3 { fail BadRule { line: number, reason: "expected SUFFIX DAYS ACTION" } }
+        if fields[0].len() < 2 || fields[0][0] != '.' {
+            fail BadRule { line: number, reason: "SUFFIX must be '.' followed by at least one character" }
+        }
+        let days = parse_days(fields[1], number)?
+        let action: Action = if std.bytes.cmp(fields[2], b"archive") == .Equal {
+            .Archive
+        } else if std.bytes.cmp(fields[2], b"delete") == .Equal {
+            .Delete
+        } else {
+            fail BadRule { line: number, reason: "ACTION must be archive or delete" }
+        }
+        rules.push(Rule { suffix: fields[0].clone(), days, action })
+    }
+    rules
+}
+
+fn digits(text: [u8]) -> Option<u64> {
+    let n: u64 = 0
+    for b in text {
+        if b < '0' || b > '9' { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Days since 1970-01-01 of a `YYYY-MM-DD` text, if it is a real calendar date.
+fn date_days(text: [u8]) -> Option<i64> {
+    if text.len() != 10 || text[4] != '-' || text[7] != '-' { return .None }
+    let .Some(year) = digits(text[0..4]) else { return .None }
+    let .Some(month) = digits(text[5..7]) else { return .None }
+    let .Some(day) = digits(text[8..10]) else { return .None }
+    if month < 1 || month > 12 || day < 1 { return .None }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let last: u64 = if month == 2 {
+        if leap { 29 } else { 28 }
+    } else if month == 4 || month == 6 || month == 9 || month == 11 {
+        30
+    } else {
+        31
+    }
+    if day > last { return .None }
+    // Count in years that start in March, so the leap day comes last.
+    let y: i64 = year.to_i64() - (if month <= 2 { 1 } else { 0 })
+    let era: i64 = (if y >= 0 { y } else { y - 399 }) / 400
+    let yoe: i64 = y - era * 400
+    let mp: i64 = (month.to_i64() + 9) % 12
+    let doy: i64 = (153 * mp + 2) / 5 + day.to_i64() - 1
+    let doe: i64 = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    .Some(era * 146097 + doe - 719468)
+}
+
+/// The first rule that makes `name` a dated file, with the day number of its date.
+fn match_rule(name: [u8], rules: [Rule]) -> Option<(u64, i64)> {
+    for i in 0..rules.len() {
+        let n = rules[i].suffix.len()
+        // At least one STEM byte, then "-YYYY-MM-DD", then the suffix.
+        if name.len() < n + 12 { continue }
+        let end = name.len() - n
+        if std.bytes.cmp(name[end..name.len()], rules[i].suffix) != .Equal { continue }
+        if name[end - 11] != '-' { continue }
+        if date_days(name[end - 10..end]) is .Some(day) { return .Some((i, day)) }
+    }
+    .None
+}
+
+fn unix_seconds() -> i64 needs { std.sys.Clock } {
+    let ns: i64 = std.sys.Clock.wall().ns
+    let secs: i64 = ns / 1000000000
+    if ns % 1000000000 < 0 { secs - 1 } else { secs }
+}
+
+fn today() -> i64 needs { std.sys.Clock } {
+    let secs = unix_seconds()
+    let day: i64 = secs / 86400
+    if secs % 86400 < 0 { day - 1 } else { day }
+}
+
+fn is_absent(kind: std.sys.IoKind) -> bool {
+    kind == .NotFound || kind == .NotDir
+}
+
+fn load_rules(root: std.path.OsPath, dir: str) -> Vec<Rule>
+    needs { std.sys.Fs }
+    fails { BadRule, Missing, std.sys.IoError }
+{
+    if dir.is_empty() { fail Missing { path: "''" } }
+    let kind: std.sys.FileKind = try { std.sys.Fs.stat_follow_os(root)?.kind } catch {
+        std.sys.IoError { path, kind: why } => {
+            if !is_absent(why) { fail std.sys.IoError { path: path.clone(), kind: why } }
+            fail Missing { path: dir.clone() }
+        },
+    }
+    if kind != .Dir { fail Missing { path: dir.clone() } }
+    let data = std.bytes.Bytes.new()
+    try { std.sys.Fs.read_into_os(root.join_str("retention.conf"), mut data)? } catch {
+        std.sys.IoError { path, kind } => {
+            if is_absent(kind) { fail Missing { path: "$dir/retention.conf" } }
+            fail std.sys.IoError { path: path.clone(), kind }
+        },
+    }
+    parse_rules(data.view_of())?
+}
+
+/// Names of the regular files directly inside `dir`, in ascending byte order,
+/// without `retention.conf` and `sweep.log`.
+fn candidates(root: std.path.OsPath, dir: str) -> Vec<Vec<u8>>
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    let listing = std.sys.Fs.list_lossless(dir)?
+    let names: Vec<Vec<u8>> = []
+    for entry in listing.entries {
+        if entry.kind != .File || entry.name == "retention.conf" || entry.name == "sweep.log" { continue }
+        names.push(std.bytes.of_str(entry.name))
+    }
+    for raw in listing.invalid {
+        if std.sys.Fs.stat_os(root.join(raw))?.kind == .File { names.push(raw.clone()) }
+    }
+    names.sort_by { a, b => std.bytes.cmp(a, b) }
+    names
+}
+
+/// Whether `archive` is already there; fails if something other than a directory is.
+fn archive_present(archive: std.path.OsPath) -> bool
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    if !std.sys.Fs.exists_os(archive)? { return false }
+    if std.sys.Fs.stat_follow_os(archive)?.kind != .Dir {
+        fail std.sys.io(.NotDir, archive.display_safe())
+    }
+    true
+}
+
+/// Moves `from` into `archive` under the first free of NAME, NAME.1, NAME.2, ...
+fn move_to_archive(from: std.path.OsPath, archive: std.path.OsPath, name: [u8])
+    needs { std.sys.Fs }
+    fails { std.sys.IoError }
+{
+    if !archive_present(archive)? { std.sys.Fs.create_dir_mode_os(archive, 511)? }
+    let target = archive.join(name)
+    let n: u64 = 0
+    while std.sys.Fs.exists_os(target)? {
+        n = n + 1
+        let numbered = std.bytes.Bytes.new()
+        numbered.push_bytes(name)
+        numbered.push_byte('.')
+        numbered.push_u64(n)
+        target = archive.join(numbered.view_of())
+    }
+    std.sys.Fs.rename_os(from, target)?
+}
+
+fn append_log(path: std.path.OsPath, verb: str, name: [u8])
+    needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError }
+{
+    let line = std.bytes.Bytes.new()
+    line.push_i64(unix_seconds())
+    line.push_byte(' ')
+    line.push_str(verb)
+    line.push_byte(' ')
+    line.push_bytes(name)
+    line.push_byte('\n')
+    let fd: std.os.Fd = std.sys.Fs.open_mode_os(path, std.sys.OpenHow.Append, 438)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, line.view_of())?
+}
+
+/// Applies `DIR/retention.conf` to `dir`. A dry run prints the same lines and changes nothing.
+pub fn sweep(dir: str, dry_run: bool)
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { BadRule, Missing, std.sys.IoError }
+{
+    let root = std.path.OsPath.from_str(dir)
+    let rules = load_rules(root, dir)?
+    let archive = root.join_str("archive")
+    let log = root.join_str("sweep.log")
+    let now_day = today()
+    let tally = Tally {}
+    for name in candidates(root, dir)? {
+        let .Some(found) = match_rule(name, rules) else {
+            tally.ignored = tally.ignored + 1
+            continue
+        }
+        let index = found.0
+        if now_day - found.1 <= rules[index].days {
+            tally.kept = tally.kept + 1
+            continue
+        }
+        let path = root.join(name)
+        let verb: str = match rules[index].action {
+            .Archive => {
+                if dry_run {
+                    let _ = archive_present(archive)?
+                } else {
+                    move_to_archive(path, archive, name)?
+                }
+                tally.archived = tally.archived + 1
+                "archive"
+            },
+            .Delete => {
+                if !dry_run { std.sys.Fs.remove_os(path)? }
+                tally.deleted = tally.deleted + 1
+                "delete"
+            },
+        }
+        let out = std.bytes.Bytes.new()
+        out.push_str(verb)
+        out.push_byte(' ')
+        out.push_bytes(name)
+        out.push_byte('\n')
+        std.sys.Stdio.write_out(out.view_of())?
+        if !dry_run { append_log(log, verb, name)? }
+    }
+    let summary: str = "archived=${tally.archived} deleted=${tally.deleted} kept=${tally.kept} ignored=${tally.ignored}\n"
+    std.sys.Stdio.write_out(summary)?
+}

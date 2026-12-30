@@ -1,0 +1,57 @@
+/// Counts words split on ASCII whitespace and prints the ten most common. Keys borrow from the input,
+/// which `read_text` has checked is UTF-8.
+namespace wordcount
+
+struct Entry { word: view str, count: u64 }
+
+fn is_space(c: u8) -> bool { c == ' ' || (c >= 9 && c <= 13) }
+
+fn count_words(text: str) -> Map<view str, u64> {
+    let counts: Map<view str, u64> = Map.new()
+    let data: [u8] = text
+    let n = data.len()
+    let i: u64 = 0
+    while i < n {
+        while i < n && is_space(data[i]) { i += 1 }
+        let start = i
+        while i < n && !is_space(data[i]) { i += 1 }
+        if i > start {
+            let word: view str = text[start..i]
+            if counts.index_of_opt(word) is .Some(at) {
+                counts.with_value_mut(at) { mut c => c += 1 }
+            } else {
+                counts.insert(word, 1)
+            }
+        }
+    }
+    counts
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(std.os.args()[0])?
+    let counts = count_words(text)
+    let top: Vec<Entry> = []
+    let words = counts.keys_view()
+    let totals = counts.values_view()
+    for i in 0..words.len() { top.push(Entry { word: words[i], count: totals[i] }) }
+    top.sort_by { a, b =>
+        match b.count.cmp(a.count) {
+            .Equal => a.word.cmp(b.word),
+            o => o,
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    for i in 0..std.num.min(top.len(), 10) {
+        out.push_str(top[i].word)
+        out.push_byte(' ')
+        out.push_u64(top[i].count)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+test "counts words" {
+    let counts = count_words("a b  a\nc a")
+    assert counts.len() == 3
+    assert counts.get("a")? == 3
+}

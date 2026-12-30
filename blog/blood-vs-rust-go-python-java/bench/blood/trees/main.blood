@@ -1,0 +1,35 @@
+/// Builds, walks and frees many binary trees, one heap allocation per node.
+namespace trees
+
+enum Tree {
+    Empty
+    Node { left: Tree, right: Tree }
+}
+
+fn build(depth: u64) -> Tree {
+    if depth == 0 { return Tree.Node { left: .Empty, right: .Empty } }
+    Tree.Node { left: build(depth - 1), right: build(depth - 1) }
+}
+
+fn count(t: Tree) -> u64 {
+    match t {
+        .Empty => 0,
+        .Node { left, right } => 1 + count(left) + count(right),
+    }
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let max = std.num.parse_u64(std.os.args()[0])?
+    let out = "stretch ${count(build(max + 1))}\n"
+    let long_lived = build(max)
+    let depth: u64 = 4
+    while depth <= max {
+        let trees: u64 = 1u64 << (max - depth + 4)
+        let total: u64 = 0
+        for _ in 0..trees { total += count(build(depth)) }
+        out.push("$trees x depth $depth: $total\n")
+        depth += 4
+    }
+    out.push("long lived ${count(long_lived)}\n")
+    std.sys.Stdio.write_out(out)?
+}

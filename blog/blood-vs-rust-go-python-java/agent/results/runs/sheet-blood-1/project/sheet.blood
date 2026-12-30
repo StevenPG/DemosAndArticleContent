@@ -1,0 +1,366 @@
+namespace app
+
+/// One postfix instruction. Cells are compiled to postfix so that neither
+/// parsing nor evaluation recurses, however deeply the input nests.
+@derive(Copy, Eq)
+pub enum Op {
+    Lit { v: i64 },
+    Load { key: u64 },
+    Neg,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Min,
+    Max,
+}
+
+@derive(Copy, Eq)
+pub enum Value {
+    Int { v: i64 },
+    Parse,
+    Cycle,
+    Ref,
+    Div0,
+    Overflow,
+}
+
+/// Operator-stack entry used while compiling.
+@derive(Copy)
+enum Pending {
+    Paren,
+    Call { combine: Op, args: u64 },
+    Oper { op: Op },
+}
+
+/// A defined cell. Its code is `ops[start..end]`; an unparsable cell has none.
+@derive(Copy)
+struct Cell { key: u64, start: u64, end: u64, parsed: bool }
+
+/// A fatal input error, with its 1-based line number.
+@derive(Copy)
+pub struct BadLine { line: u64 }
+
+fn is_blank(c: u8) -> bool { c == ' ' || c == '\t' }
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+fn skip_blanks(s: [u8], from: u64) -> u64 {
+    let i = from
+    while i < s.len() && is_blank(s[i]) { i = i + 1 }
+    i
+}
+
+/// Reads a cell name starting at `from`: its sort key and the index after it.
+/// The key orders by column length, then column letters, then row.
+fn read_name(s: [u8], from: u64) -> Option<(u64, u64)> {
+    let i = from
+    let col: u64 = 0
+    while i < s.len() && is_upper(s[i]) {
+        if i - from >= 3 { return .None }
+        col = col * 26 + (s[i] - 'A').to_u64() + 1
+        i = i + 1
+    }
+    if i == from || i >= s.len() || !is_digit(s[i]) || s[i] == '0' { return .None }
+    let digits_at = i
+    let row: u64 = 0
+    while i < s.len() && is_digit(s[i]) {
+        if i - digits_at >= 6 { return .None }
+        row = row * 10 + (s[i] - '0').to_u64()
+        i = i + 1
+    }
+    .Some((col * 1000000 + row, i))
+}
+
+fn push_name(mut out: std.bytes.Bytes, key: u64) {
+    let col = key / 1000000
+    let letters: [u8; 3] = [0, 0, 0]
+    let n: u64 = 0
+    while col > 0 {
+        letters[n] = 'A' + ((col - 1) % 26).to_u8()
+        col = (col - 1) / 26
+        n = n + 1
+    }
+    while n > 0 {
+        n = n - 1
+        out.push_byte(letters[n])
+    }
+    out.push_u64(key % 1000000)
+}
+
+fn precedence(op: Op) -> u8 {
+    match op {
+        .Add | .Sub => 1,
+        .Mul | .Div => 2,
+        _ => 3,
+    }
+}
+
+/// Moves stacked operators that bind at least as tightly as `min` to the code,
+/// stopping at an open parenthesis or call.
+fn unwind(mut stack: Vec<Pending>, mut ops: Vec<Op>, min: u8) {
+    while stack.len() > 0 {
+        let top = stack[stack.len() - 1]
+        let .Oper { op } = top else { break }
+        if precedence(op) < min { break }
+        ops.push(op)
+        let _ = stack.pop() ?? .Paren
+    }
+}
+
+/// Appends the postfix code for `s` to `ops`. Returns false if `s` is not a
+/// valid expression, in which case `ops` may hold a partial tail.
+fn compile(s: [u8], mut ops: Vec<Op>) -> bool {
+    let stack = Vec.new<Pending>()
+    let want_operand = true
+    let i = skip_blanks(s, 0)
+    while i < s.len() {
+        let c = s[i]
+        if want_operand {
+            if c == '-' {
+                stack.push(.Oper { op: .Neg })
+                i = i + 1
+            } else if c == '(' {
+                stack.push(.Paren)
+                i = i + 1
+            } else if is_digit(c) {
+                let n: i64 = 0
+                while i < s.len() && is_digit(s[i]) {
+                    let d = (s[i] - '0').to_i64()
+                    if n > (std.i64.MAX - d) / 10 { return false }
+                    n = n * 10 + d
+                    i = i + 1
+                }
+                ops.push(.Lit { v: n })
+                want_operand = false
+            } else if read_name(s, i) is .Some(name) {
+                ops.push(.Load { key: name.0 })
+                i = name.1
+                want_operand = false
+            } else {
+                // Only a function call is left.
+                if i + 3 > s.len() { return false }
+                let word = s[i..i + 3]
+                let combine: Op = if word == b"SUM" {
+                    .Add
+                } else if word == b"MIN" {
+                    .Min
+                } else if word == b"MAX" {
+                    .Max
+                } else {
+                    return false
+                }
+                i = skip_blanks(s, i + 3)
+                if i >= s.len() || s[i] != '(' { return false }
+                stack.push(.Call { combine, args: 0 })
+                i = i + 1
+            }
+        } else if c == '+' || c == '-' || c == '*' || c == '/' {
+            let op: Op = if c == '+' {
+                .Add
+            } else if c == '-' {
+                .Sub
+            } else if c == '*' {
+                .Mul
+            } else {
+                .Div
+            }
+            unwind(mut stack, mut ops, precedence(op))
+            stack.push(.Oper { op })
+            want_operand = true
+            i = i + 1
+        } else if c == ')' || c == ',' {
+            unwind(mut stack, mut ops, 0)
+            let open = stack.pop() ?? .Oper { op: .Neg }
+            match open {
+                .Paren => {
+                    if c == ',' { return false }
+                }
+                .Call { combine, args } => {
+                    // Combine as we go, so SUM checks each partial sum in turn.
+                    if args > 0 { ops.push(combine) }
+                    if c == ',' {
+                        stack.push(.Call { combine, args: args + 1 })
+                        want_operand = true
+                    }
+                }
+                .Oper { .. } => { return false }
+            }
+            i = i + 1
+        } else {
+            return false
+        }
+        i = skip_blanks(s, i)
+    }
+    if want_operand { return false }
+    unwind(mut stack, mut ops, 0)
+    stack.len() == 0
+}
+
+fn apply(op: Op, a: i64, b: i64) -> Value {
+    match op {
+        .Add => match try std.i64.checked_add(a, b) {
+            .Ok(v) => .Int { v },
+            .Err(_) => .Overflow,
+        },
+        .Sub => match try std.i64.checked_sub(a, b) {
+            .Ok(v) => .Int { v },
+            .Err(_) => .Overflow,
+        },
+        .Mul => match try std.i64.checked_mul(a, b) {
+            .Ok(v) => .Int { v },
+            .Err(_) => .Overflow,
+        },
+        .Div => {
+            if b == 0 {
+                .Div0
+            } else if a == std.i64.MIN && b == -1 {
+                .Overflow
+            } else {
+                .Int { v: a / b }
+            }
+        }
+        .Min => .Int { v: if a < b { a } else { b } },
+        .Max => .Int { v: if a > b { a } else { b } },
+        _ => .Parse,
+    }
+}
+
+/// Runs one cell's code. Every cell it loads must already be in `values`.
+fn run(
+    code: [Op],
+    index: Map<u64, u64>,
+    values: [Value],
+    mut stack: Vec<i64>,
+) -> Value {
+    stack.clear()
+    for op in code {
+        let result: Value = match op {
+            .Lit { v } => .Int { v },
+            .Load { key } => match index.lookup(key) {
+                .Some(at) => values[at],
+                .None => .Ref,
+            },
+            .Neg => {
+                let a = stack.pop() ?? 0
+                if a == std.i64.MIN { .Overflow } else { .Int { v: -a } }
+            }
+            _ => {
+                let b = stack.pop() ?? 0
+                let a = stack.pop() ?? 0
+                apply(op, a, b)
+            }
+        }
+        let .Int { v } = result else { return result }
+        stack.push(v)
+    }
+    .Int { v: stack.pop() ?? 0 }
+}
+
+/// Evaluates cells in dependency order. Cells never reached are those that can
+/// reach a cycle, and keep their initial `.Cycle`.
+fn evaluate(cells: [Cell], ops: [Op], index: Map<u64, u64>) -> Vec<Value> {
+    let n = cells.len()
+    let values = Vec.filled<Value>(n, .Cycle)
+    // users of each cell, as linked lists: head[target] -> edge -> next_edge
+    let none = std.u64.MAX
+    let head = Vec.filled<u64>(n, none)
+    let next_edge = Vec.new<u64>()
+    let edge_user = Vec.new<u64>()
+    let waiting = Vec.filled<u64>(n, 0)
+    for user in 0..n {
+        for op in ops[cells[user].start..cells[user].end] {
+            if op is .Load { key } {
+                if index.lookup(key) is .Some(target) {
+                    next_edge.push(head[target])
+                    head[target] = edge_user.len()
+                    edge_user.push(user)
+                    waiting[user] = waiting[user] + 1
+                }
+            }
+        }
+    }
+    let ready = Vec.new<u64>()
+    for at in 0..n {
+        if waiting[at] == 0 { ready.push(at) }
+    }
+    let stack = Vec.new<i64>()
+    let done: u64 = 0
+    while done < ready.len() {
+        let at = ready[done]
+        done = done + 1
+        let cell = cells[at]
+        values[at] = if cell.parsed {
+            run(ops[cell.start..cell.end], index, values, mut stack)
+        } else {
+            .Parse
+        }
+        let edge = head[at]
+        while edge != none {
+            let user = edge_user[edge]
+            waiting[user] = waiting[user] - 1
+            if waiting[user] == 0 { ready.push(user) }
+            edge = next_edge[edge]
+        }
+    }
+    values
+}
+
+fn push_value(mut out: std.bytes.Bytes, value: Value) {
+    match value {
+        .Int { v } => out.push_i64(v),
+        .Parse => out.push_str("#PARSE"),
+        .Cycle => out.push_str("#CYCLE"),
+        .Ref => out.push_str("#REF"),
+        .Div0 => out.push_str("#DIV0"),
+        .Overflow => out.push_str("#OVERFLOW"),
+    }
+}
+
+/// Turns a whole sheet into its printed results.
+pub fn process(input: [u8]) -> Vec<u8> fails { BadLine } {
+    let cells = Vec.new<Cell>()
+    let ops = Vec.new<Op>()
+    let index = Map.new<u64, u64>()
+    let at: u64 = 0
+    let line: u64 = 0
+    while at < input.len() {
+        let end = at
+        while end < input.len() && input[end] != '\n' { end = end + 1 }
+        let text = input[at..end]
+        at = end + 1
+        line = line + 1
+
+        let first = skip_blanks(text, 0)
+        if first == text.len() || text[first] == '#' { continue }
+        let .Some(name) = read_name(text, first) else { fail BadLine { line } }
+        let eq = skip_blanks(text, name.1)
+        if eq >= text.len() || text[eq] != '=' { fail BadLine { line } }
+
+        let start = ops.len()
+        let parsed = compile(text[eq + 1..text.len()], mut ops)
+        if !parsed { ops.truncate(start) }
+        let cell = Cell { key: name.0, start, end: ops.len(), parsed }
+        // A redefinition replaces the earlier cell; its old code is left unused.
+        if index.lookup(name.0) is .Some(slot) {
+            cells[slot] = cell
+        } else {
+            index.insert(name.0, cells.len())
+            cells.push(cell)
+        }
+    }
+
+    let values = evaluate(cells, ops, index)
+    let keys = Vec.with_capacity<u64>(cells.len())
+    for cell in cells { keys.push(cell.key) }
+    keys.sort()
+
+    let out = std.bytes.Bytes.new()
+    for key in keys {
+        push_name(mut out, key)
+        out.push_str(" = ")
+        push_value(mut out, values[index.lookup(key) ?? 0])
+        out.push_byte('\n')
+    }
+    std.bytes.Bytes.into_vec(move out)
+}

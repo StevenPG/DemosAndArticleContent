@@ -1,0 +1,311 @@
+/// logtop: prints the most expensive paths of a request log (see TASK.md).
+namespace app
+
+const TOP: u64 = 5
+/// Above this many keys on one line, duplicates are found by sorting instead of pairwise.
+const PAIRWISE_KEYS: u64 = 16
+
+/// A key's place in the input buffer: `data[start..end]`.
+@derive(Copy)
+pub struct Key { start: u64, end: u64 }
+
+/// The required fields of a valid line. The path is `data[path_start..path_end]`.
+@derive(Copy)
+pub struct Fields { path_start: u64, path_end: u64, status: u64, dur: u64 }
+
+/// Totals for one path, or (with only the counters used) for one request.
+@derive(Copy)
+pub struct Stats { count: u64, errors: u64, total: u64, max: u64 }
+
+pub struct Report {
+    /// Path bytes, copied once on first sight, to that path's totals.
+    paths: std.SecureMap<Vec<u8>, Stats>,
+    lines: u64,
+    bad: u64,
+}
+
+fn is_key_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+/// The number written in `data[from..to]`, which must be 1 to 18 decimal digits.
+fn decimal(data: [u8], from: u64, to: u64) -> Option<u64> {
+    if to <= from || to - from > 18 { return .None }
+    let n: u64 = 0
+    for i in from..to {
+        let c = data[i]
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+fn has_duplicate(data: [u8], mut keys: Vec<Key>) -> bool {
+    let n = keys.len()
+    if n <= PAIRWISE_KEYS {
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let a = keys[i]
+                let b = keys[j]
+                if std.bytes.eq(data[a.start..a.end], data[b.start..b.end]) { return true }
+            }
+        }
+    } else {
+        keys.sort_by { a, b => std.bytes.cmp(data[a.start..a.end], data[b.start..b.end]) }
+        for i in 1..n {
+            let a = keys[i - 1]
+            let b = keys[i]
+            if std.bytes.eq(data[a.start..a.end], data[b.start..b.end]) { return true }
+        }
+    }
+    false
+}
+
+/// Parses the line `data[from..to]` (without its `\n`). Returns `.None` for a bad line.
+/// `keys` is scratch space, reused between lines so that parsing does not allocate per line.
+pub fn parse_line(data: [u8], from: u64, to: u64, mut keys: Vec<Key>) -> Option<Fields> {
+    keys.clear()
+    let path_start: u64 = 0
+    let path_end: u64 = 0
+    let status: u64 = 0
+    let dur: u64 = 0
+    let has_path = false
+    let has_status = false
+    let has_dur = false
+    let at = from
+    while true {
+        let key_start = at
+        while at < to && is_key_byte(data[at]) { at += 1 }
+        if at == key_start || at >= to || data[at] != '=' { return .None }
+        let key = data[key_start..at]
+        keys.push(Key { start: key_start, end: at })
+        at += 1
+
+        let value_start = at
+        let value_end = at
+        if at < to && data[at] == '"' {
+            value_start = at + 1
+            value_end = std.bytes.find_byte(data, value_start, to, '"')
+            if value_end == to { return .None }
+            at = value_end + 1
+        } else {
+            while at < to && data[at] != ' ' && data[at] != '"' && data[at] != '=' { at += 1 }
+            value_end = at
+        }
+
+        if std.bytes.eq(key, b"path") {
+            if value_end == value_start { return .None }
+            path_start = value_start
+            path_end = value_end
+            has_path = true
+        } else if std.bytes.eq(key, b"status") {
+            if value_end - value_start != 3 { return .None }
+            let .Some(n) = decimal(data, value_start, value_end) else { return .None }
+            if n < 100 || n > 599 { return .None }
+            status = n
+            has_status = true
+        } else if std.bytes.eq(key, b"dur") {
+            let .Some(n) = decimal(data, value_start, value_end) else { return .None }
+            dur = n
+            has_dur = true
+        }
+
+        if at == to { break }
+        // Exactly one space, which must be followed by another pair.
+        if data[at] != ' ' { return .None }
+        at += 1
+    }
+    if !has_path || !has_status || !has_dur || has_duplicate(data, mut keys) { return .None }
+    .Some(Fields { path_start, path_end, status, dur })
+}
+
+fn add(mut s: Stats, one: Stats) {
+    s.count += one.count
+    s.errors += one.errors
+    s.total += one.total
+    s.max = std.num.max(s.max, one.max)
+}
+
+pub fn summarise(data: [u8], mut report: Report) {
+    let keys: Vec<Key> = []
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.bytes.find_byte(data, at, data.len(), '\n')
+        if end > at {
+            report.lines += 1
+            if parse_line(data, at, end, mut keys) is .Some(f) {
+                let errors: u64 = if f.status >= 500 { 1 } else { 0 }
+                let one = Stats { count: 1, errors, total: f.dur, max: f.dur }
+                let path = data[f.path_start..f.path_end]
+                if report.paths.index_of_slice_opt(path) is .Some(i) {
+                    report.paths.with_value_mut(i) { mut s => add(mut s, one) }
+                } else {
+                    report.paths.insert(path.to_vec(), one)
+                }
+            } else {
+                report.bad += 1
+            }
+        }
+        at = end + 1
+    }
+}
+
+/// Writes the top paths and the closing `lines=N bad=N` line.
+pub fn render(report: Report, mut out: std.bytes.Bytes) {
+    let paths = report.paths.keys_view()
+    let stats = report.paths.values_view()
+    let order: Vec<u64> = Vec.with_capacity(paths.len())
+    for i in 0..paths.len() { order.push(i) }
+    order.sort_by { a, b =>
+        match stats[b].total.cmp(stats[a].total) {
+            .Equal => std.bytes.cmp(paths[a], paths[b]),
+            o => o,
+        }
+    }
+    for rank in 0..std.num.min(order.len(), TOP) {
+        let i = order[rank]
+        let s = stats[i]
+        out.push_bytes(paths[i])
+        out.push_str(" count=")
+        out.push_u64(s.count)
+        out.push_str(" errors=")
+        out.push_u64(s.errors)
+        out.push_str(" total=")
+        out.push_u64(s.total)
+        out.push_str(" max=")
+        out.push_u64(s.max)
+        out.push_byte('\n')
+    }
+    out.push_str("lines=")
+    out.push_u64(report.lines)
+    out.push_str(" bad=")
+    out.push_u64(report.bad)
+    out.push_byte('\n')
+}
+
+/// The whole program, returning its exit status.
+pub fn run(args: Vec<std.bytes.Bytes>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: logtop FILE")
+        return 64
+    }
+    let path = std.path.OsPath.from_bytes(args[0].view_of())
+    try {
+        let data = std.sys.Fs.read_os(path)?
+        // Seeded map: paths come from the log, so they must not be able to force collisions.
+        let report = Report { paths: std.SecureMap.new()?, lines: 0, bad: 0 }
+        summarise(data, mut report)
+        let out = std.bytes.Bytes.new()
+        render(report, mut out)
+        std.sys.Stdio.write_out(out.view_of())?
+        0
+    } catch {
+        std.sys.IoError { path: p, kind } => {
+            std.sys.Stdio.eprintln("logtop: I/O error: $p: $kind")
+            3
+        },
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Random } {
+    run(std.os.args_bytes())
+}
+
+/// Parses a whole string as one line and renders the fields, for tests.
+priv fn parsed(line: str) -> str {
+    let data = std.bytes.of_str(line)
+    let keys: Vec<Key> = []
+    if parse_line(data, 0, data.len(), mut keys) is .Some(f) {
+        let path = std.text.from_utf8_lossy(data[f.path_start..f.path_end])
+        "$path|${f.status}|${f.dur}"
+    } else {
+        "bad"
+    }
+}
+
+test "parses required fields in any order and ignores others" {
+    assert parsed("path=/a status=200 dur=15") == "/a|200|15"
+    assert parsed("dur=7 x_1= status=599 path=/b user=bo") == "/b|599|7"
+}
+
+test "quoted values may hold spaces and equals signs" {
+    assert parsed(r#"path="/a b=c" status="100" dur="0" q="""#) == "/a b=c|100|0"
+}
+
+test "rejects broken spacing and syntax" {
+    for line in [
+        " path=/a status=200 dur=1",
+        "path=/a status=200 dur=1 ",
+        "path=/a  status=200 dur=1",
+        "path=/a\tstatus=200 dur=1",
+        "path=/a status=200 dur=1 x",
+        "path=/a status=200 dur=1 =v",
+        "path=/a status=200 dur=1 K=v",
+        "path=/a status=200 dur=1 k=a=b",
+        "path=/a status=200 dur=1 k=a\"b",
+        "path=/a status=200 dur=1 k=\"ab",
+        "path=\"/a\"x status=200 dur=1",
+    ] {
+        assert parsed(line) == "bad"
+    }
+}
+
+test "requires path status and dur" {
+    assert parsed("status=200 dur=1") == "bad"
+    assert parsed("path=/a dur=1") == "bad"
+    assert parsed("path=/a status=200") == "bad"
+    assert parsed("path= status=200 dur=1") == "bad"
+    assert parsed("path=\"\" status=200 dur=1") == "bad"
+}
+
+test "checks status and dur ranges" {
+    for status in ["99", "099", "600", "0200", "2e2", ""] {
+        assert parsed("path=/a status=$status dur=1") == "bad"
+    }
+    for dur in ["", "-1", "+1", "1.5", "1000000000000000000"] {
+        assert parsed("path=/a status=200 dur=$dur") == "bad"
+    }
+    assert parsed("path=/a status=200 dur=999999999999999999") == "/a|200|999999999999999999"
+}
+
+test "rejects duplicate keys on short and long lines" {
+    assert parsed("path=/a status=200 dur=1 k=1 k=2") == "bad"
+    assert parsed("path=/a status=200 dur=1 path=/a") == "bad"
+    let line = "path=/a status=200 dur=1"
+    for i in 0..40 { line.push(" k$i=v") }
+    assert parsed(line) == "/a|200|1"
+    line.push(" k7=v")
+    assert parsed(line) == "bad"
+}
+
+test "run prints the top five, ties in byte order, raw bytes unchanged" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Random.Fixed } {
+        let log = std.bytes.Bytes.new()
+        log.push_str("path=/c status=200 dur=5\n\npath=/b status=500 dur=2\npath=/b status=499 dur=3\n")
+        log.push_str("path=/e status=200 dur=1\npath=/f status=200 dur=1\npath=/d status=200 dur=1\n")
+        log.push_str("junk\npath=")
+        log.push_byte(255)
+        log.push_str(" status=503 dur=9")
+        std.sys.Fs.write("/log", log.view_of().to_vec())?
+        let args: Vec<std.bytes.Bytes> = []
+        args.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/log")))
+        assert run(args) == 0
+
+        let want = std.bytes.Bytes.new()
+        want.push_byte(255)
+        want.push_str(" count=1 errors=1 total=9 max=9\n")
+        want.push_str("/b count=2 errors=1 total=5 max=3\n/c count=1 errors=0 total=5 max=5\n")
+        want.push_str("/d count=1 errors=0 total=1 max=1\n/e count=1 errors=0 total=1 max=1\n")
+        want.push_str("lines=8 bad=1\n")
+        assert std.bytes.eq(std.sys.Stdio.Capture.stdout_bytes().view_of(), want.view_of())
+    }
+}
+
+test "run reports usage and unreadable files by status" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Random.Fixed } {
+        let args: Vec<std.bytes.Bytes> = []
+        assert run(args) == 64
+        args.push(std.bytes.Bytes.from_vec(std.bytes.of_str("/missing")))
+        assert run(args) == 3
+    }
+}

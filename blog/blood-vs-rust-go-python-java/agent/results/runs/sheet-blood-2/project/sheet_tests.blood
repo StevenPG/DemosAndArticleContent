@@ -1,0 +1,104 @@
+namespace app
+
+fn gives(input: str, expected: str) -> bool fails { BadLine, std.Malformed } {
+    let out = run_sheet(std.bytes.of_str(input).view_of())?
+    out.to_str()? == expected
+}
+
+fn bad_line(input: str) -> u64 {
+    try {
+        let _ = run_sheet(std.bytes.of_str(input).view_of())?
+        0
+    } catch {
+        BadLine { line } => line
+    }
+}
+
+/// Result text of a single cell `A1` with the given expression.
+fn one(expr: str, result: str) -> bool fails { BadLine, std.Malformed } {
+    gives("A1 = $expr\n", "A1 = $result\n")?
+}
+
+test "precedence, associativity and unary minus" {
+    assert one("1 + 2 * 3", "7")?
+    assert one("10 - 3 - 2", "5")?
+    assert one("100 / 5 / 2", "10")?
+    assert one("(1+2)*3", "9")?
+    assert one("--3", "3")?
+    assert one("2 * -3", "-6")?
+    assert one("-7 / 2", "-3")?
+    assert one("-(1 + 2) * 4", "-12")?
+}
+
+test "functions" {
+    assert one("SUM(1, 2, 3)", "6")?
+    assert one("MIN (4, -2, 9) + MAX(1, SUM(2, 3) * 2)", "8")?
+    assert one("-MAX(7)", "-7")?
+    assert gives("SUM1 = 4\nA1 = SUM(SUM1)\n", "A1 = 4\nSUM1 = 4\n")?
+}
+
+test "invalid expressions" {
+    let cases = ["", "+1", "1 +", "1 2", "()", "(1", "1)", "SUM()", "SUM(1,)", "SUM 1", "sum(1)",
+        "AVG(1)", "1,2", "(1,2)", "a1", "A0", "A01", "ABCD1", "A1234567", "1 = 1", "1 # no",
+        "9223372036854775808", "-9223372036854775808"]
+    for expr in cases {
+        assert one(expr, "#PARSE")?
+    }
+}
+
+test "overflow and division by zero" {
+    assert one("9223372036854775807", "9223372036854775807")?
+    assert one("-9223372036854775807 - 1", "-9223372036854775808")?
+    assert one("9223372036854775807 + 1", "#OVERFLOW")?
+    assert one("-(-9223372036854775807 - 1)", "#OVERFLOW")?
+    assert one("(-9223372036854775807 - 1) / -1", "#OVERFLOW")?
+    assert one("4000000000 * 4000000000", "#OVERFLOW")?
+    assert one("1 / 0", "#DIV0")?
+    assert one("SUM(9223372036854775807, 1, -1)", "#OVERFLOW")?
+    assert one("SUM(9223372036854775807, 1, 1 / 0)", "#OVERFLOW")?
+    assert one("1 / 0 + B1", "#DIV0")?
+    assert one("B1 + 1 / 0", "#REF")?
+}
+
+test "errors propagate and cycles take priority" {
+    assert gives("A1 = 1/0\nA2 = A1 + B9\n", "A1 = #DIV0\nA2 = #DIV0\n")?
+    assert gives("A1 = A1\n", "A1 = #CYCLE\n")?
+    assert gives(
+        "A1 = 1/0 + B9 + A2\nA2 = A3\nA3 = A2\nA4 = A4 +\nA5 = A4\n",
+        "A1 = #CYCLE\nA2 = #CYCLE\nA3 = #CYCLE\nA4 = #PARSE\nA5 = #PARSE\n",
+    )?
+}
+
+test "last definition wins and output order" {
+    assert gives(
+        "  # note\n\n \t\nAB1=1\nB1 = 2\nA10 = 3\n\tA2\t=\tAA1 \nAA1 = 5\nZ1 = 1\nZ1 = B1\nZZZ999999 = 0",
+        "A2 = 5\nA10 = 3\nB1 = 2\nZ1 = 2\nAA1 = 5\nAB1 = 1\nZZZ999999 = 0\n",
+    )?
+    assert gives("", "")?
+}
+
+test "bad lines report their number" {
+    assert bad_line("A1 = 1\n\nnonsense\n") == 3
+    assert bad_line("A0 = 1") == 1
+    assert bad_line("# c\na1 = 1") == 2
+    assert bad_line("A 1 = 1") == 1
+    assert bad_line("= 1") == 1
+}
+
+test "long chains and deep nesting" {
+    let input = std.bytes.Bytes.new()
+    for i in 1..50000u64 {
+        input.push_str("A${i} = A${i + 1} + 1\n")
+    }
+    input.push_str("A50000 = ")
+    for _ in 0..100 {
+        input.push_byte('(')
+    }
+    input.push_byte('1')
+    for _ in 0..100 {
+        input.push_byte(')')
+    }
+    let out = run_sheet(input.view_of())?.to_str()?
+    assert out.starts_with("A1 = 50000\n")
+    assert out.ends_with("A50000 = 1\n")
+}
