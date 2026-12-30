@@ -82,6 +82,7 @@ CONFIGS = {
     "tuned-200-threads": ("aot-coh", f"{SMALL_JVM} -Xmx56m", {"MALLOC_ARENA_MAX": "1"}),
     "tuned-no-diagnostic": ("aot-coh", f"{SMALL_JVM} -Xmx56m".replace(f" {NORELOC}", ""), SMALL_ENV),
     "tuned-jdbc":  ("small", f"{SMALL_JVM} -Xmx28m", SMALL_ENV),
+    "tuned-jdbc-no-diagnostic": ("small", f"{SMALL_JVM} -Xmx28m".replace(f" {NORELOC}", ""), SMALL_ENV),
     "tuned-plain": ("plain", f"{SERIAL} {COH} {C1} -XX:TrimNativeHeapInterval=5000 -Xmx20m", {"MALLOC_ARENA_MAX": "1"}),
     "native":      ("native", None, {}),
 }

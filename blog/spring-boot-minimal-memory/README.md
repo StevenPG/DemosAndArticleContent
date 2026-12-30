@@ -70,16 +70,20 @@ python3 scripts/bench.py soak tuned 208 --minutes 15
 python3 scripts/bench.py soak tuned-jdbc 128 --minutes 15
 python3 scripts/bench.py soak tuned 192 --minutes 15
 python3 scripts/bench.py soak tuned-jdbc 104 --minutes 15
-python3 scripts/bench.py soak defaults 320 --minutes 15
+python3 scripts/bench.py soak defaults 320 --minutes 15   # dies
+python3 scripts/bench.py soak defaults 352 --minutes 15
+python3 scripts/bench.py soak defaults 384 --minutes 15
 
-# the recommendation without the diagnostic flag
+# the recommendation in compose.yaml: `tuned` without the diagnostic flag
+python3 scripts/bench.py soak tuned-no-diagnostic 256 --minutes 15
 python3 scripts/bench.py limits tuned-no-diagnostic 512 256 224 --out no-diagnostic.json
+python3 scripts/bench.py limits tuned-jdbc-no-diagnostic 512 144 128 --out no-diagnostic.json
 
 python3 scripts/bench.py report       # writes results/results.md
 ```
 
 The commands append to the JSON files, so move `results/` aside first to start from nothing.
-The whole set takes about six hours. To check a single row: `rows --only c1-only --rounds 1 --out mine.json`.
+The whole set takes about seven hours. To check a single row: `rows --only c1-only --rounds 1 --out mine.json`.
 
 Run one `bench.py` command at a time: they share container names. `limits` and `soak` drop the
 **host's** page cache before each run, and the harness starts a privileged container to do that and to
