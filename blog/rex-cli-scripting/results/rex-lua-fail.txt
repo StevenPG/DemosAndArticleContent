@@ -1,0 +1,2 @@
+{"inventory":0,"orders":1}
+exit=1

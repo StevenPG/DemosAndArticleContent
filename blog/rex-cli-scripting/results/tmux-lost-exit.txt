@@ -1,0 +1,9 @@
+tmux 3.4
+after 7 s:               10 exited, 2 without a status
+after 'run-shell true':  10 exited, 0 without a status
+tmux 3.4
+after 7 s:               10 exited, 3 without a status
+after 'run-shell true':  10 exited, 0 without a status
+tmux 3.4
+after 7 s:               10 exited, 1 without a status
+after 'run-shell true':  10 exited, 0 without a status

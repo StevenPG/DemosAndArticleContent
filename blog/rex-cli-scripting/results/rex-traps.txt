@@ -1,0 +1,35 @@
+rex 1.0.1
+
+== 1. No --keep-open, waited on 2 s after a command succeeded, then after one failed
+Error: block, window, or session target "BLOCK" not found
+exit 3
+Error: exit status 4
+exit 4
+
+== 2. A timeout, a plain failure and a SIGKILL all exit 1
+Error: wait timed out after 1s: context deadline exceeded
+exit 1
+Error: exit status 1
+exit 1
+Error: signal: killed
+exit 1
+with --json:
+{"exit_code":-1,"error":"signal: killed"}
+Error: signal: killed
+exit 1
+
+== 3. Variables exported by the calling script don't reach the pane without --env
+flags '': DEMO_VAR=[]
+flags '--env DEMO_VAR': DEMO_VAR=[from-caller]
+
+== 4. A pane nobody is looking at is 80 columns wide, so long lines wrap
+size: 24 80
+lines read back: 4, with --unwrap: 2
+
+== 5. Scrollback is limited: 200,000 lines written, this many kept
+95714
+
+== 6. Session labels aren't unique
+Error: session target "traps" is ambiguous
+exit 3
+exit=0

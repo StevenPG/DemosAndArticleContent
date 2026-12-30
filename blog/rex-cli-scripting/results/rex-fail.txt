@@ -1,0 +1,10 @@
+[  0.1s] builds started
+[ 10.2s] inventory build exit code: 0
+[ 11.0s] orders build exit code: 1
+[ERROR] Tests run: 2, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 0.133 s <<< FAILURE! -- in com.example.orders.OrderRulesTest
+[ERROR] com.example.orders.OrderRulesTest.acceptsAnOrderForExactlyTheStockOnHand -- Time elapsed: 0.090 s <<< FAILURE!
+[ERROR] Failures:
+[ERROR]   OrderRulesTest.acceptsAnOrderForExactlyTheStockOnHand:11
+[ERROR] Tests run: 3, Failures: 1, Errors: 0, Skipped: 0
+[ 11.1s] stopping: a build failed
+exit=1
