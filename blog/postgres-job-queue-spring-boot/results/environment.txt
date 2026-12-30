@@ -1,0 +1,16 @@
+Started 2026-12-30 09:13:39 UTC
+model name	: Intel(R) Xeon(R) Processor @ 2.10GHz
+CPUs: 4, memory: 15.7 GB
+Linux 6.18.44-fc-v5796
+openjdk version "21.0.13.1" 2026-11-17
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg12+2)
+        fdatasync                         19802.614 ops/sec      50 usecs/op
+autovacuum_naptime=1min
+autovacuum_vacuum_scale_factor=0.1
+fsync=on
+full_page_writes=on
+max_wal_size=4GB
+shared_buffers=1GB
+synchronous_commit=on
+Finished 2026-12-30 11:48:41 UTC
+CPU time stolen by the hypervisor: 0.16%

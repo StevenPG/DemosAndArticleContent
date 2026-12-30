@@ -1,0 +1,15 @@
+JobQueueTest > expiredLeaseMakesTheJobClaimableAndLocksOutTheOldWorker() PASSED
+JobQueueTest > failedJobIsRetriedAndThenDeadLettered() PASSED
+JobQueueTest > sixteenWorkersNeverClaimTheSameJobTwice() PASSED
+JobQueueTest > jobThatKillsItsWorkerEveryTimeEndsUpDead() PASSED
+RollbackTest > pgmqMessageRollsBackWithTheOrder() SKIPPED
+after rollback: Kafka tx      orders=0 jobs=0
+RollbackTest > kafkaTransactionIsAbortedWithTheOrder() PASSED
+after rollback: Kafka         orders=0 jobs=1
+RollbackTest > kafkaRecordSurvivesTheRollback() PASSED
+after rollback: db-scheduler  orders=0 jobs=0
+RollbackTest > dbSchedulerTaskRollsBackWithTheOrder() PASSED
+after rollback: hand-written  orders=0 jobs=0
+RollbackTest > handWrittenJobRollsBackWithTheOrder() PASSED
+RollbackTest > handWrittenJobCommitsWithTheOrder() PASSED
+BUILD SUCCESSFUL in 14s

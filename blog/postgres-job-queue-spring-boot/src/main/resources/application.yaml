@@ -1,0 +1,22 @@
+spring:
+  application.name: postgres-job-queue
+  main.web-application-type: none
+  datasource:
+    url: jdbc:postgresql://localhost:55432/demo
+    username: demo
+    password: demo
+    hikari.maximum-pool-size: 20
+  kafka:
+    bootstrap-servers: localhost:59092
+    producer:
+      acks: all
+    consumer:
+      auto-offset-reset: earliest
+
+# The scheduler only runs in the tests and the bench, which start their own.
+db-scheduler:
+  enabled: false
+
+logging.level:
+  root: warn
+  com.example: info

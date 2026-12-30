@@ -1,0 +1,7 @@
+postgres (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)
+autovacuum_vacuum_cost_limit=-1
+autovacuum_vacuum_scale_factor=0.2
+fsync=on
+shared_buffers=1GB
+shared_preload_libraries=
+synchronous_commit=on
