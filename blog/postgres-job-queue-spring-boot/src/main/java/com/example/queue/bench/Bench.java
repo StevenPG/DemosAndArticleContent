@@ -93,7 +93,6 @@ class Bench implements ApplicationRunner {
                     new KafkaContender(kafka, KafkaContender.Mode.GROUP_COMMIT_PER_BATCH, false, 0);
             case "kafka-commit-per-record" ->
                     new KafkaContender(kafka, KafkaContender.Mode.GROUP_COMMIT_PER_RECORD, false, KafkaContender.DEFAULT_LINGER);
-            case "kafka-share-group" -> new KafkaContender(kafka, KafkaContender.Mode.SHARE_GROUP, false, KafkaContender.DEFAULT_LINGER);
             case "kafka-fsync" -> new KafkaContender(kafka, KafkaContender.Mode.GROUP_COMMIT_PER_BATCH, true, KafkaContender.DEFAULT_LINGER);
             default -> throw new IllegalArgumentException(name);
         };
@@ -196,11 +195,10 @@ class Bench implements ApplicationRunner {
     private void drain(int reps) throws Exception {
         for (int rep = 0; rep <= reps; rep++) {
             for (String name : contenders("handwritten", "handwritten-limit-param", "pgmq", "db-scheduler", "kafka-commit-per-record",
-                    "handwritten-slow-disk", "handwritten-batch50", "pgmq-batch50", "kafka", "kafka-share-group")) {
+                    "handwritten-slow-disk", "handwritten-batch50", "pgmq-batch50", "kafka")) {
                 for (int workers : new int[] {1, 4, 16}) {
                     int jobs = switch (name) {
                         case "kafka" -> 3_000_000;
-                        case "kafka-share-group" -> 1_000_000;
                         case "handwritten-batch50", "pgmq-batch50" -> workers == 1 ? 150_000 : 300_000;
                         default -> workers == 1 ? 15_000 : 50_000;
                     };
@@ -216,7 +214,7 @@ class Bench implements ApplicationRunner {
     private void slowJobs(int reps) throws Exception {
         for (int rep = 1; rep <= reps; rep++) {
             for (String name : contenders(
-                    "handwritten", "pgmq", "db-scheduler", "kafka", "kafka-share-group")) {
+                    "handwritten", "pgmq", "db-scheduler", "kafka")) {
                 for (int workers : new int[] {1, 4, 16, 64}) {
                     double rate = drainRate(contender(name), workers, workers * 600, 10);
                     row(name, workers, workers * 600, rep, Math.round(rate));
@@ -284,8 +282,7 @@ class Bench implements ApplicationRunner {
     private void latency(int reps) throws Exception {
         int workers = 8;
         for (int rep = 0; rep <= reps; rep++) {
-            for (String name : contenders("handwritten", "handwritten-notify", "pgmq", "db-scheduler", "kafka",
-                    "kafka-share-group")) {
+            for (String name : contenders("handwritten", "handwritten-notify", "pgmq", "db-scheduler", "kafka")) {
                 for (int rate : new int[] {10, 200, 1_000}) {
                     if (rep == 0 && rate != 1_000) {
                         continue;

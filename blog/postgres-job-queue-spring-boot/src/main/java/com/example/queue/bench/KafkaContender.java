@@ -10,24 +10,19 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import org.apache.kafka.clients.admin.Admin;
-import org.apache.kafka.clients.admin.AlterConfigOp;
-import org.apache.kafka.clients.admin.ConfigEntry;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
-import org.springframework.kafka.core.DefaultShareConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ConcurrentMessageListenerContainer;
 import org.springframework.kafka.listener.ContainerProperties;
 import org.springframework.kafka.listener.MessageListener;
-import org.springframework.kafka.listener.ShareKafkaMessageListenerContainer;
 
 /** Kafka through spring-kafka. Client settings are the defaults unless they are set here. */
 final class KafkaContender implements Contender {
@@ -35,9 +30,9 @@ final class KafkaContender implements Contender {
     /** The client default since Kafka 4.0. */
     static final int DEFAULT_LINGER = 5;
 
-    enum Mode { GROUP_COMMIT_PER_BATCH, GROUP_COMMIT_PER_RECORD, SHARE_GROUP }
+    enum Mode { GROUP_COMMIT_PER_BATCH, GROUP_COMMIT_PER_RECORD }
 
-    static final int PARTITIONS = Integer.getInteger("kafka.partitions", 16);
+    static final int PARTITIONS = 16;
 
     private final String servers;
     private final Mode mode;
@@ -105,13 +100,6 @@ final class KafkaContender implements Contender {
         }
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", servers))) {
             admin.createTopics(List.of(new NewTopic(topic, PARTITIONS, (short) 1).configs(config))).all().get();
-            if (mode == Mode.SHARE_GROUP) {
-                // Share groups start at "latest" by default, and it is a group setting, not a client one.
-                admin.incrementalAlterConfigs(Map.of(
-                        new ConfigResource(ConfigResource.Type.GROUP, topic),
-                        List.of(new AlterConfigOp(new ConfigEntry("share.auto.offset.reset", "earliest"),
-                                AlterConfigOp.OpType.SET)))).all().get();
-            }
             awaitLeaders(admin);
         }
         newProducer();
@@ -168,13 +156,6 @@ final class KafkaContender implements Contender {
         properties.setGroupId(topic);
         properties.setMessageListener((MessageListener<String, String>) r -> handler.accept(r.value()));
 
-        if (mode == Mode.SHARE_GROUP) {
-            var container = new ShareKafkaMessageListenerContainer<>(
-                    new DefaultShareConsumerFactory<String, String>(config), properties);
-            container.setConcurrency(workers);
-            container.start();
-            return container::stop;
-        }
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         properties.setAckMode(mode == Mode.GROUP_COMMIT_PER_RECORD
                 ? ContainerProperties.AckMode.RECORD : ContainerProperties.AckMode.BATCH);

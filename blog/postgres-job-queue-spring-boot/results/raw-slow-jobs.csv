@@ -14,10 +14,6 @@ kafka,1,600,1,98
 kafka,4,2400,1,393
 kafka,16,9600,1,1570
 kafka,64,38400,1,1573
-kafka-share-group,1,600,1,98
-kafka-share-group,4,2400,1,222
-kafka-share-group,16,9600,1,1010
-kafka-share-group,64,38400,1,4691
 handwritten,1,600,2,86
 handwritten,4,2400,2,349
 handwritten,16,9600,2,1354
@@ -34,10 +30,6 @@ kafka,1,600,2,98
 kafka,4,2400,2,394
 kafka,16,9600,2,1575
 kafka,64,38400,2,1575
-kafka-share-group,1,600,2,99
-kafka-share-group,4,2400,2,394
-kafka-share-group,16,9600,2,1014
-kafka-share-group,64,38400,2,4907
 handwritten,1,600,3,87
 handwritten,4,2400,3,336
 handwritten,16,9600,3,1352
@@ -54,7 +46,3 @@ kafka,1,600,3,98
 kafka,4,2400,3,394
 kafka,16,9600,3,1572
 kafka,64,38400,3,1579
-kafka-share-group,1,600,3,99
-kafka-share-group,4,2400,3,395
-kafka-share-group,16,9600,3,1080
-kafka-share-group,64,38400,3,4488

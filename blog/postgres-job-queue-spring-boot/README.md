@@ -113,7 +113,6 @@ What the contender names mean:
 | `db-scheduler` | lock-and-fetch polling every 100 ms, thresholds 4.0 and 20.0 from its performance docs |
 | `kafka` | consumer group, offsets committed per poll, `linger.ms` at its default of 5 |
 | `kafka-commit-per-record` | the same, committing after every record |
-| `kafka-share-group` | share group (Kafka's own queue semantics), records acknowledged one by one |
 | `kafka-linger0` | producer sends at once instead of waiting 5 ms for more records |
 
 ## Things to know before comparing your numbers
@@ -124,9 +123,9 @@ What the contender names mean:
 - Single-job commits are limited by how fast your disk can flush. Check yours:
   `docker exec -u postgres jobqueue-postgres sh -c 'cd "$PGDATA" && pg_test_fsync -s 2; rm -f pg_test_fsync.out'`.
   The machine behind `results/` flushes in about 50 µs, which is much faster than most network disks.
-- The Kafka share group's drain rate is erratic. `results/raw-share-group-rerun.csv` is a second run of only that
-  contender: one of its three 4-worker runs was five times as fast as the others. I don't know why.
-- `results/crash.md` comes from a separate run with five repeats, after I added the one-partition case.
+- `results/crash.md` comes from a separate run with five repeats.
+- The published runs also included Kafka share groups. They are left out here and in the post because they are so new,
+  so `run_all.sh` now finishes sooner than the times in `environment.txt` suggest.
 - `results/environment.txt` describes that machine: a shared 4-CPU cloud VM.
 
 ## Postgres 19
